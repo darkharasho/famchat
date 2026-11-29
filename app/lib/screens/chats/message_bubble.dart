@@ -59,7 +59,7 @@ Future<String?> pickReaction(BuildContext context, {String? current}) => showMod
     );
 
 /// What can be done to a message besides reacting.
-enum MessageAction { reply, pin, star, remind, forward, save, transcribe, copy, readBy, edit, delete }
+enum MessageAction { reply, pin, star, remind, forward, copyImage, save, transcribe, copy, readBy, edit, delete }
 
 /// The message a reply quotes, as its bubble shows it.
 class QuotedMessage {
@@ -123,10 +123,14 @@ class MessageBubble extends StatefulWidget {
     this.onOpenMedia,
     this.custom,
     this.onSave,
+    this.onCopyImage,
   });
 
-  /// Files: "Save as…" (a copy where the person picks).
+  /// Files and photos: "Save as…" (a copy where the person picks).
   final VoidCallback? onSave;
+
+  /// Photos: "Copy image" (onto the clipboard).
+  final VoidCallback? onCopyImage;
 
   /// What the bubble shows for a kind with its own look (a poll), in place of text; not while deleted.
   final Widget? custom;
@@ -244,6 +248,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       widget.onReply != null ||
       widget.onForward != null ||
       widget.onSave != null ||
+      widget.onCopyImage != null ||
       widget.onTranscribe != null ||
       widget.onEdit != null ||
       widget.onDelete != null ||
@@ -278,6 +283,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         if (widget.onStar != null) MessageAction.star,
         if (widget.onRemind != null) MessageAction.remind,
         if (widget.onForward != null) MessageAction.forward,
+        if (widget.onCopyImage != null) MessageAction.copyImage,
         if (widget.onSave != null) MessageAction.save,
         if (widget.onTranscribe != null) MessageAction.transcribe,
         if (_copyText != null) MessageAction.copy,
@@ -296,6 +302,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             ? (Icons.notifications_active_outlined, 'Change reminder')
             : (Icons.notification_add_outlined, 'Remind me'),
         MessageAction.forward => (Icons.shortcut_rounded, 'Forward'),
+        MessageAction.copyImage => (Icons.image_outlined, 'Copy image'),
         MessageAction.save => (Icons.download_rounded, hoverReactions ? 'Save as…' : 'Save'),
         MessageAction.transcribe => (Icons.subtitles_outlined, 'Transcribe'),
         MessageAction.copy => (Icons.copy_rounded, 'Copy'),
@@ -354,6 +361,8 @@ class _MessageBubbleState extends State<MessageBubble> {
         widget.onRemind?.call();
       case MessageAction.forward:
         widget.onForward?.call();
+      case MessageAction.copyImage:
+        widget.onCopyImage?.call();
       case MessageAction.save:
         widget.onSave?.call();
       case MessageAction.transcribe:

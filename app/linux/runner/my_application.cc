@@ -14,6 +14,8 @@ struct _MyApplication {
   // famchat/window: the in-app title bar's requests
   // (lib/window/window_controls.dart).
   FlMethodChannel* window_channel;
+  // famchat/clipboard: "Copy image" (lib/media/image_clipboard.dart).
+  FlMethodChannel* clipboard_channel;
   // The latest mouse press, which window moves and the window menu need.
   GdkEvent* last_button_press;
   // The tray icon and the launcher's unread count (desktop_shell.h).
@@ -410,6 +412,38 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   fl_method_call_respond_success(call, result, nullptr);
 }
 
+// famchat/clipboard writeImage(bytes): puts the encoded image (JPEG, PNG, …)
+// on the clipboard. GTK serves it while the app runs.
+static void clipboard_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                                gpointer user_data) {
+  if (strcmp(fl_method_call_get_name(call), "writeImage") != 0) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  FlValue* args = fl_method_call_get_args(call);
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_UINT8_LIST) {
+    fl_method_call_respond_error(call, "args", "expected bytes", nullptr,
+                                 nullptr);
+    return;
+  }
+  g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+  g_autoptr(GError) error = nullptr;
+  if (!gdk_pixbuf_loader_write(loader, fl_value_get_uint8_list(args),
+                               fl_value_get_length(args), &error) ||
+      !gdk_pixbuf_loader_close(loader, &error)) {
+    fl_method_call_respond_error(call, "decode", error->message, nullptr,
+                                 nullptr);
+    return;
+  }
+  GdkPixbuf* pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+  if (pixbuf == nullptr) {
+    fl_method_call_respond_error(call, "decode", "no image", nullptr, nullptr);
+    return;
+  }
+  gtk_clipboard_set_image(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), pixbuf);
+  fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -477,6 +511,11 @@ static void my_application_activate(GApplication* application) {
       "famchat/window", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->window_channel,
                                             window_method_cb, self, nullptr);
+  self->clipboard_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "famchat/clipboard", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->clipboard_channel, clipboard_method_cb, self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -527,6 +566,7 @@ static void my_application_dispose(GObject* object) {
   g_clear_handle_id(&self->save_source, g_source_remove);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->window_channel);
+  g_clear_object(&self->clipboard_channel);
   g_clear_pointer(&self->last_button_press, gdk_event_free);
   g_clear_pointer(&self->shell, desktop_shell_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
