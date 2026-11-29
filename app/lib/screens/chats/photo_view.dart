@@ -1,5 +1,6 @@
 // Photos in a conversation: the thumbnail inside a bubble, and the full-screen viewer.
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -9,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../chat/plaintext.dart';
+import '../../media/file_actions.dart';
+import '../../media/image_clipboard.dart';
 import '../../media/media_service.dart';
 import '../../media/providers.dart';
 import '../../theme/tokens.dart';
@@ -130,6 +133,52 @@ class PhotoThumb extends ConsumerWidget {
   }
 }
 
+/// The full photo's bytes; null when it expired.
+Future<Uint8List?> _loadFull(WidgetRef ref, PhotoBody body) {
+  final media = ref.read(mediaServiceProvider);
+  if (media == null) throw StateError('signed out');
+  return media.load(body.fullRef);
+}
+
+/// The name a saved photo gets: "FamChat photo 2026-11-28 14.05.jpg".
+String photoFileName(PhotoBody body, [DateTime? at]) {
+  final t = at ?? DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final ext = switch (body.mime) { 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', _ => 'jpg' };
+  return 'FamChat photo ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}.${two(t.minute)}.$ext';
+}
+
+/// Whether "Copy image" is offered here.
+bool canCopyPhotos(WidgetRef ref) => ref.read(imageClipboardProvider).canCopy;
+
+/// "Copy image": the full photo onto the clipboard.
+Future<void> copyPhoto(BuildContext context, WidgetRef ref, PhotoBody body) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+  try {
+    final bytes = await _loadFull(ref, body);
+    if (bytes == null) return say('That photo has expired.');
+    await ref.read(imageClipboardProvider).copy(bytes);
+    say('Copied');
+  } catch (_) {
+    say("Couldn't copy that photo.");
+  }
+}
+
+/// "Save as…": a copy of the full photo where the person picks (the web downloads it).
+Future<void> savePhoto(BuildContext context, WidgetRef ref, PhotoBody body) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final actions = ref.read(fileActionsProvider);
+  void say(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+  try {
+    final bytes = await _loadFull(ref, body);
+    if (bytes == null) return say('That photo has expired.');
+    if (await actions.save(name: photoFileName(body), mime: body.mime, bytes: bytes)) say('Saved');
+  } catch (_) {
+    say("Couldn't save that photo.");
+  }
+}
+
 /// Opens [body] full screen.
 Future<void> showPhotoViewer(BuildContext context, PhotoBody body) =>
     Navigator.of(context).push(mediaViewerRoute((_) => PhotoViewer(body: body)));
@@ -205,6 +254,34 @@ class _PhotoViewerState extends ConsumerState<PhotoViewer> {
     if (!(Offset.zero & box.size).contains(box.globalToLocal(d.globalPosition))) _close();
   }
 
+  /// Right-click (or long-press) on the photo: Copy image and Save as….
+  Future<void> _menuAt(Offset global) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final copy = canCopyPhotos(ref);
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(global & Size.zero, Offset.zero & overlay.size),
+      items: [
+        if (copy)
+          const PopupMenuItem(
+            value: 'copy',
+            child: ListTile(leading: Icon(Icons.copy_rounded), title: Text('Copy image')),
+          ),
+        const PopupMenuItem(
+          value: 'save',
+          child: ListTile(leading: Icon(Icons.download_rounded), title: Text('Save as…')),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (picked) {
+      case 'copy':
+        await copyPhoto(context, ref, widget.body);
+      case 'save':
+        await savePhoto(context, ref, widget.body);
+    }
+  }
+
   /// A step of the zoom buttons and keys: ×1.5.
   void _step(int dir) => _zoomTo(dir > 0 ? _scale * 1.5 : _scale / 1.5);
 
@@ -224,6 +301,8 @@ class _PhotoViewerState extends ConsumerState<PhotoViewer> {
             _viewport = box.biggest;
             return GestureDetector(
               onTapUp: _tapUp,
+              onSecondaryTapUp: (d) => unawaited(_menuAt(d.globalPosition)),
+              onLongPressStart: (d) => unawaited(_menuAt(d.globalPosition)),
               onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
               // Double-tap: in to 2.5× where tapped, or back to fit.
               onDoubleTap: () => _zoomTo(_scale > 1.01 ? 1 : 2.5, _doubleTapAt),
@@ -321,6 +400,35 @@ class _PhotoViewerState extends ConsumerState<PhotoViewer> {
                 ),
               ),
             ),
+            if (zoomable)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (canCopyPhotos(ref)) ...[
+                        IconButton.filled(
+                          key: const Key('photo-copy'),
+                          tooltip: 'Copy image',
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                          icon: const Icon(Icons.copy_rounded),
+                          onPressed: () => unawaited(copyPhoto(context, ref, body)),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      IconButton.filled(
+                        key: const Key('photo-save'),
+                        tooltip: 'Save as…',
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                        icon: const Icon(Icons.download_rounded),
+                        onPressed: () => unawaited(savePhoto(context, ref, body)),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
             if (bar)
               Positioned(
                 left: 0,

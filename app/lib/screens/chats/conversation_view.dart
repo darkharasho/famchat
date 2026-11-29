@@ -64,6 +64,7 @@ import 'album_grid.dart';
 import 'media_pager.dart';
 import 'pin_bar.dart';
 import 'file_bubble.dart' show saveFileMessage;
+import 'photo_view.dart' show canCopyPhotos, copyPhoto, savePhoto;
 import 'disappearing_sheet.dart';
 import 'scheduled_sheet.dart';
 import 'time_picker_sheet.dart';
@@ -1628,6 +1629,13 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                 forwarded: isForwarded(m),
                 onSave: switch (changes.isDeleted(m.id) ? null : fileOf(m)) {
                   final f? => () => saveFileMessage(context, ref, f),
+                  null => switch (album == null ? _photoOf(m) : null) {
+                      final p? => () => savePhoto(context, ref, p),
+                      null => null,
+                    },
+                },
+                onCopyImage: switch (album == null && !changes.isDeleted(m.id) && canCopyPhotos(ref) ? _photoOf(m) : null) {
+                  final p? => () => copyPhoto(context, ref, p),
                   null => null,
                 },
                 onEdit: m.senderUserId == me && changes.textOf(m) != null ? () => _startEdit(m) : null,
@@ -2033,6 +2041,17 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
 
 /// The attach menu's Game, Poll and File entries.
 const _gameChoice = #game, _pollChoice = #poll, _fileChoice = #file;
+
+/// A photo message's body, or null.
+PhotoBody? _photoOf(MessageRow m) {
+  if (m.kind != 'photo' || m.body == null) return null;
+  try {
+    final p = Plaintext.decode(utf8.encode(m.body!));
+    return p is PhotoBody ? p : null;
+  } on FormatException {
+    return null;
+  }
+}
 
 bool _replyable(MessageRow m) => const {'text', 'photo', 'voice', 'gif', 'video', 'poll', 'file'}.contains(m.kind);
 
