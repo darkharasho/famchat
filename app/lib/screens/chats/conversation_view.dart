@@ -64,6 +64,7 @@ import 'album_grid.dart';
 import 'media_pager.dart';
 import 'pin_bar.dart';
 import 'file_bubble.dart' show saveFileMessage;
+import 'photo_view.dart' show canCopyPhotos, copyPhotoMessage, saveMedia;
 import 'disappearing_sheet.dart';
 import 'scheduled_sheet.dart';
 import 'time_picker_sheet.dart';
@@ -1630,6 +1631,14 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                   final f? => () => saveFileMessage(context, ref, f),
                   null => null,
                 },
+                onSaveMedia: (item) {
+                  if (!changes.isDeleted(item.id)) unawaited(saveMedia(context, ref, item));
+                },
+                onCopyImage: canCopyPhotos(ref)
+                    ? (item) {
+                        if (!changes.isDeleted(item.id)) unawaited(copyPhotoMessage(context, ref, item));
+                      }
+                    : null,
                 onEdit: m.senderUserId == me && changes.textOf(m) != null ? () => _startEdit(m) : null,
                 onDelete: m.senderUserId == me && _replyable(m) && !changes.isDeleted(m.id) ? () => _delete(album ?? [m]) : null,
                 // An album counts as pinned when any of its items is; unpinning unpins those.

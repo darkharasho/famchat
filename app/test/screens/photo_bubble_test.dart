@@ -10,6 +10,7 @@ import 'package:famchat/crypto/media.dart';
 import 'package:famchat/main.dart';
 import 'package:famchat/router.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,8 +25,12 @@ final png = Uint8List.fromList(img.encodePng(img.Image(width: 8, height: 6)));
 void main() {
   late FakeChatBackend backend;
   late TestDevice alice, bob;
+  late FakeImageClipboard clipboard;
+  late FakeFileActions files;
 
   setUp(() async {
+    clipboard = FakeImageClipboard();
+    files = FakeFileActions();
     backend = FakeChatBackend();
     alice = await backend.addUser('Alice');
     bob = await backend.addUser('Bob');
@@ -35,9 +40,16 @@ void main() {
       ProviderScope.containerOf(tester.element(find.byType(FamChatApp))).read(routerProvider).go(path);
 
   /// Pumps Alice's app with a direct chat to Bob that exists on the server, and opens it.
-  Future<(ScriptedHubLink, String)> open(WidgetTester tester, {List<Uint8List> picks = const []}) async {
-    setWindow(tester, const Size(400, 800));
-    final hub = await pumpChatApp(tester, alice, picker: (source) async => [for (final p in picks) PickedPhoto(p)]);
+  Future<(ScriptedHubLink, String)> open(WidgetTester tester,
+      {List<Uint8List> picks = const [], Size size = const Size(400, 800)}) async {
+    setWindow(tester, size);
+    final hub = await pumpChatApp(
+      tester,
+      alice,
+      picker: (source) async => [for (final p in picks) PickedPhoto(p)],
+      imageClipboard: clipboard,
+      fileActions: files,
+    );
     final chatId = await inApp(tester, () => ChatSync(db: alice.db, api: alice.api, hub: alice.hub, me: alice.me).openDirect(bob.userId));
     go(tester, '/chats/$chatId');
     await settle(tester);
@@ -45,7 +57,8 @@ void main() {
   }
 
   /// Bob's photo: blobs on the server, the message in Alice's database.
-  Future<PhotoBody> bobsPhoto(WidgetTester tester, String chatId, {Uint8List? full, bool tamperThumb = false}) =>
+  Future<PhotoBody> bobsPhoto(WidgetTester tester, String chatId,
+          {Uint8List? full, bool tamperThumb = false, String? album, int seq = 1}) =>
       inApp(tester, () async {
         final key = newMediaKey();
         final thumbBlob = await encryptMedia(key: key, plaintext: png, purpose: MediaPurpose.thumb);
@@ -59,6 +72,7 @@ void main() {
           width: 8,
           height: 6,
           bytes: (full ?? png).length,
+          album: album,
         );
         await bob.media.upload(key: body.thumbKey, chatId: chatId, kind: 'thumb', bytes: thumbBlob);
         await bob.media.upload(key: body.mediaKey, chatId: chatId, kind: 'photo', bytes: fullBlob);
@@ -66,7 +80,7 @@ void main() {
         await alice.db.insertMessageIfAbsent(MessageRow(
           id: newUlid(),
           chatId: chatId,
-          seq: 1,
+          seq: seq,
           senderUserId: bob.userId,
           senderDeviceId: bob.deviceId,
           kind: 'photo',
@@ -306,5 +320,100 @@ void main() {
     go(tester, '/settings/storage');
     await settle(tester);
     expect(find.text('Media storage'), findsNothing);
+  });
+
+  chatTestWidgets('right-clicking a photo copies it or saves a copy of the full image', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      final (_, chatId) = await open(tester);
+      final full = Uint8List.fromList(img.encodePng(img.Image(width: 16, height: 12)));
+      await bobsPhoto(tester, chatId, full: full);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('photo-thumb')), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Copy image'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(clipboard.copied.single, full);
+      expect(find.text('Copied'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('photo-thumb')), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Save as…'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(files.saved.single.bytes, full);
+      expect(files.saved.single.mime, 'image/jpeg');
+      expect(files.saved.single.name, matches(RegExp(r'^FamChat photo \d{4}-\d\d-\d\d \d\d\.\d\d\.jpg$')));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  chatTestWidgets('the viewer copies and saves the photo: buttons and a right-click menu', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      final (_, chatId) = await open(tester);
+      await bobsPhoto(tester, chatId);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('photo-thumb')));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Copy image'));
+      await settle(tester);
+      expect(clipboard.copied, hasLength(1));
+      await tester.tap(find.byTooltip('Save as…'));
+      await settle(tester);
+      expect(files.saved, hasLength(1));
+      // The 8×6 photo fills the width: 400×300 in the middle of the 400×800 window.
+      await tester.tapAt(const Offset(200, 400), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.widgetWithText(ListTile, 'Copy image'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(clipboard.copied, hasLength(2));
+      // Still open: the menu doesn't close the viewer.
+      expect(find.byKey(const Key('photo-full')), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  chatTestWidgets('without an image clipboard (Android) there is no Copy image, only Save', (tester) async {
+    clipboard.canCopy = false;
+    final (_, chatId) = await open(tester);
+    await bobsPhoto(tester, chatId);
+    await settle(tester);
+    await tester.longPress(find.byKey(const Key('photo-thumb')));
+    await settle(tester);
+    expect(find.text('Copy image'), findsNothing);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(files.saved, hasLength(1));
+  });
+
+  chatTestWidgets('right-clicking a photo in an album copies and saves that photo', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      // Desktop-wide: beside the hover buttons a 400-wide window has no room for an album.
+      final (_, chatId) = await open(tester, size: const Size(1000, 800));
+      final first = Uint8List.fromList(img.encodePng(img.Image(width: 16, height: 12)));
+      final second = Uint8List.fromList(img.encodePng(img.Image(width: 20, height: 10)));
+      final album = newUlid();
+      await bobsPhoto(tester, chatId, full: first, album: album, seq: 1);
+      await bobsPhoto(tester, chatId, full: second, album: album, seq: 2);
+      await settle(tester);
+      expect(find.byKey(const Key('album')), findsOneWidget);
+      final tiles = find.descendant(of: find.byKey(const Key('album')), matching: find.byKey(const Key('photo-thumb')));
+      await tester.tap(tiles.at(1), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Copy image'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(clipboard.copied.single, second);
+
+      await tester.tap(tiles.at(0), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Save as…'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(files.saved.single.bytes, first);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

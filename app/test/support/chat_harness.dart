@@ -14,6 +14,7 @@ import 'package:famchat/chat/spelling/speller.dart';
 import 'package:famchat/main.dart';
 import 'package:famchat/media/clipboard_media.dart';
 import 'package:famchat/media/file_actions.dart';
+import 'package:famchat/media/image_clipboard.dart';
 import 'package:famchat/media/media_db.dart';
 import 'package:famchat/media/photo_picker.dart';
 import 'package:famchat/media/providers.dart';
@@ -110,6 +111,7 @@ Future<ScriptedHubLink> pumpChatApp(
   PushMessaging? push,
   FilesPicker? filePicker,
   FileActions? fileActions,
+  ImageClipboard? imageClipboard,
 }) async {
   final hub = ScriptedHubLink();
   await tester.runAsync(() async {
@@ -148,6 +150,8 @@ Future<ScriptedHubLink> pumpChatApp(
       // No system file dialogs or other apps in tests.
       filePickerProvider.overrideWithValue(filePicker ?? () async => const []),
       fileActionsProvider.overrideWithValue(fileActions ?? FakeFileActions()),
+      // Never the real clipboard.
+      imageClipboardProvider.overrideWithValue(imageClipboard ?? FakeImageClipboard()),
       // Nothing written to disk in tests, so nothing to delete when a disappearing message goes.
       mediaFileDropProvider.overrideWithValue(null),
     ],
@@ -197,6 +201,16 @@ VideoFiles fakeVideoFiles({List<Uri>? released}) => VideoFiles(
     );
 
 /// Files "opened" and "saved" in memory.
+class FakeImageClipboard implements ImageClipboard {
+  final copied = <Uint8List>[];
+
+  @override
+  bool canCopy = true;
+
+  @override
+  Future<void> copy(Uint8List bytes) async => copied.add(bytes);
+}
+
 class FakeFileActions implements FileActions {
   final opened = <({String id, String name, String mime, Uint8List bytes})>[];
   final saved = <({String name, String mime, Uint8List bytes})>[];

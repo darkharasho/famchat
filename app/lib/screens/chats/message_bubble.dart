@@ -59,7 +59,7 @@ Future<String?> pickReaction(BuildContext context, {String? current}) => showMod
     );
 
 /// What can be done to a message besides reacting.
-enum MessageAction { reply, pin, star, remind, forward, save, transcribe, copy, readBy, edit, delete }
+enum MessageAction { reply, pin, star, remind, forward, copyImage, save, transcribe, copy, readBy, edit, delete }
 
 /// The message a reply quotes, as its bubble shows it.
 class QuotedMessage {
@@ -123,10 +123,18 @@ class MessageBubble extends StatefulWidget {
     this.onOpenMedia,
     this.custom,
     this.onSave,
+    this.onSaveMedia,
+    this.onCopyImage,
   });
 
   /// Files: "Save as…" (a copy where the person picks).
   final VoidCallback? onSave;
+
+  /// Photos and videos: "Save as…" for [item], this message or the album item that was pressed.
+  final void Function(MessageRow item)? onSaveMedia;
+
+  /// Photos: "Copy image" (onto the clipboard) for [item], as for [onSaveMedia].
+  final void Function(MessageRow item)? onCopyImage;
 
   /// What the bubble shows for a kind with its own look (a poll), in place of text; not while deleted.
   final Widget? custom;
@@ -224,6 +232,20 @@ class MessageBubble extends StatefulWidget {
 class _MessageBubbleState extends State<MessageBubble> {
   bool _hover = false;
 
+  /// The album tile under the latest press, and whether that press just set it (the bubble's own
+  /// pointer-down then keeps it rather than clearing it).
+  int? _albumHit;
+  bool _albumHitFresh = false;
+
+  /// The photo or video the media actions apply to: this message, or the album item pressed.
+  MessageRow? get _mediaItem {
+    if (widget.deleted) return null;
+    final album = widget.album;
+    if (album == null) return const {'photo', 'video'}.contains(widget.message.kind) ? widget.message : null;
+    final i = _albumHit;
+    return i != null && i < album.length ? album[i] : null;
+  }
+
   String? get _myEmoji =>
       widget.reactions.entries.where((e) => e.value.contains(widget.myUserId)).map((e) => e.key).firstOrNull;
 
@@ -244,6 +266,8 @@ class _MessageBubbleState extends State<MessageBubble> {
       widget.onReply != null ||
       widget.onForward != null ||
       widget.onSave != null ||
+      (_mediaItem != null || widget.album != null && !widget.deleted) &&
+          (widget.onSaveMedia != null || widget.onCopyImage != null) ||
       widget.onTranscribe != null ||
       widget.onEdit != null ||
       widget.onDelete != null ||
@@ -251,6 +275,8 @@ class _MessageBubbleState extends State<MessageBubble> {
 
   /// Touch: a sheet with the reactions and the actions.
   Future<void> _openActions() async {
+    final item = _mediaItem;
+    final actions = _actionsFor(item);
     final picked = await showModalBottomSheet<Object>(
       context: context,
       // As tall as its rows (up to most of the screen): the default cap of 9/16 clips them on phones.
@@ -264,21 +290,22 @@ class _MessageBubbleState extends State<MessageBubble> {
                 padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
                 child: _reactionRow(context, _myEmoji),
               ),
-            for (final a in _actions) _actionTile(context, a),
+            for (final a in actions) _actionTile(context, a),
           ]),
         ),
       ),
     );
-    _handle(picked);
+    _handle(picked, item);
   }
 
-  List<MessageAction> get _actions => [
+  List<MessageAction> _actionsFor(MessageRow? item) => [
         if (widget.onReply != null) MessageAction.reply,
         if (widget.onPin != null) MessageAction.pin,
         if (widget.onStar != null) MessageAction.star,
         if (widget.onRemind != null) MessageAction.remind,
         if (widget.onForward != null) MessageAction.forward,
-        if (widget.onSave != null) MessageAction.save,
+        if (widget.onCopyImage != null && item?.kind == 'photo') MessageAction.copyImage,
+        if (widget.onSave != null || widget.onSaveMedia != null && item != null) MessageAction.save,
         if (widget.onTranscribe != null) MessageAction.transcribe,
         if (_copyText != null) MessageAction.copy,
         if (widget.onReadBy != null) MessageAction.readBy,
@@ -296,6 +323,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             ? (Icons.notifications_active_outlined, 'Change reminder')
             : (Icons.notification_add_outlined, 'Remind me'),
         MessageAction.forward => (Icons.shortcut_rounded, 'Forward'),
+        MessageAction.copyImage => (Icons.image_outlined, 'Copy image'),
         MessageAction.save => (Icons.download_rounded, hoverReactions ? 'Save as…' : 'Save'),
         MessageAction.transcribe => (Icons.subtitles_outlined, 'Transcribe'),
         MessageAction.copy => (Icons.copy_rounded, 'Copy'),
@@ -316,13 +344,14 @@ class _MessageBubbleState extends State<MessageBubble> {
 
   /// Desktop: the actions as a menu at [global] (right-click, or the ⋯ button).
   Future<void> _menuAt(Offset global) async {
+    final item = _mediaItem;
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final picked = await showMenu<Object>(
       context: context,
       position: RelativeRect.fromRect(global & Size.zero, Offset.zero & overlay.size),
       items: [
         if (_reactable) const PopupMenuItem(value: 'react', child: ListTile(leading: Icon(Icons.add_reaction_outlined), title: Text('React'))),
-        for (final a in _actions)
+        for (final a in _actionsFor(item))
           PopupMenuItem(
             value: a,
             child: Builder(builder: (context) {
@@ -337,10 +366,10 @@ class _MessageBubbleState extends State<MessageBubble> {
       ],
     );
     if (picked == 'react') return _pick();
-    _handle(picked);
+    _handle(picked, item);
   }
 
-  void _handle(Object? picked) {
+  void _handle(Object? picked, MessageRow? item) {
     switch (picked) {
       case String e:
         widget.onReact(e == _myEmoji ? '' : e);
@@ -354,8 +383,14 @@ class _MessageBubbleState extends State<MessageBubble> {
         widget.onRemind?.call();
       case MessageAction.forward:
         widget.onForward?.call();
+      case MessageAction.copyImage:
+        if (item != null) widget.onCopyImage?.call(item);
       case MessageAction.save:
-        widget.onSave?.call();
+        if (widget.onSave != null) {
+          widget.onSave!();
+        } else if (item != null) {
+          widget.onSaveMedia?.call(item);
+        }
       case MessageAction.transcribe:
         widget.onTranscribe?.call();
       case MessageAction.copy:
@@ -566,7 +601,14 @@ class _MessageBubbleState extends State<MessageBubble> {
       content = custom;
     } else if (album != null) {
       content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        AlbumGrid(items: album, onOpen: (i) => widget.onOpenAlbumItem?.call(i)),
+        AlbumGrid(
+          items: album,
+          onOpen: (i) => widget.onOpenAlbumItem?.call(i),
+          onPress: (i) {
+            _albumHit = i;
+            _albumHitFresh = true;
+          },
+        ),
         ?captionLine(),
         if (showEdited) Padding(padding: const EdgeInsets.fromLTRB(8, 4, 6, 0), child: edited),
       ]);
@@ -701,7 +743,13 @@ class _MessageBubbleState extends State<MessageBubble> {
     );
 
     final indent = EdgeInsets.only(left: mine ? 0 : widget.avatarSpace);
-    return MouseRegion(
+    // A press anywhere else in the message (the caption, the ⋯ button) is not on an album item.
+    return Listener(
+      onPointerDown: (_) {
+        if (!_albumHitFresh) _albumHit = null;
+        _albumHitFresh = false;
+      },
+      child: MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
@@ -748,6 +796,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               ),
           ],
         ),
+      ),
       ),
       ),
     );

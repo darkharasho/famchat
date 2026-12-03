@@ -14,17 +14,22 @@ const albumWidth = 260.0;
 const _gap = 2.0;
 
 /// [items] oldest first: 2 side by side, 3 as one wide over two, 4 or more as 2×2 with "+N" on the
-/// fourth. Tapping a tile opens [onOpen] at it.
+/// fourth. Tapping a tile opens [onOpen] at it; any press on a tile (before a right-click or
+/// long-press menu) is reported to [onPress], so the menu can act on that item.
 class AlbumGrid extends StatelessWidget {
-  const AlbumGrid({super.key, required this.items, required this.onOpen});
+  const AlbumGrid({super.key, required this.items, required this.onOpen, this.onPress});
 
   final List<MessageRow> items;
   final void Function(int index) onOpen;
+  final void Function(int index)? onPress;
 
   @override
   Widget build(BuildContext context) {
     const half = (albumWidth - _gap) / 2;
-    Widget tile(int i, Size size) => AlbumTile(row: items[i], size: size, onOpen: () => onOpen(i));
+    Widget tile(int i, Size size) => Listener(
+          onPointerDown: onPress == null ? null : (_) => onPress!(i),
+          child: AlbumTile(row: items[i], size: size, onOpen: () => onOpen(i)),
+        );
     final n = items.length;
     final Widget grid;
     if (n == 2) {
