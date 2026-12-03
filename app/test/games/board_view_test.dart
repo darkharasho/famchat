@@ -328,6 +328,23 @@ void main() {
     ]);
   });
 
+  testWidgets('chess: king then its own rook castles', (tester) async {
+    // White can castle both ways; black's king and rooks are home too.
+    const fen = 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1';
+    await tester.pumpWidget(view(ChessBoard.fromFen(fen)));
+    await tester.tap(find.byKey(const Key('sq-e1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sq-h1')));
+    await tester.pumpWidget(view(ChessBoard.fromFen(fen)));
+    await tester.tap(find.byKey(const Key('sq-e1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sq-a1')));
+    expect(played, [
+      {'uci': 'e1g1'},
+      {'uci': 'e1c1'},
+    ]);
+  });
+
   testWidgets('promotion picker sends a7a8q', (tester) async {
     await tester.pumpWidget(
       view(ChessBoard.fromFen('8/P7/8/8/8/8/8/k6K w - - 0 1')),

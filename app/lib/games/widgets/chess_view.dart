@@ -157,6 +157,12 @@ class _ChessViewState extends MoveMotionState<ChessView> {
 
   void _tap(String sq) {
     final from = _selected;
+    // King, then its own rook: castle (as well as king two squares over).
+    final castle = from == null ? null : widget.board.castleWith(from, sq);
+    if (castle != null) {
+      _send('$from$castle');
+      return;
+    }
     if (from != null && widget.board.targetsFrom(from).contains(sq)) {
       if (widget.board.needsPromotion(from, sq)) {
         setState(() => _promoTo = sq);
@@ -234,7 +240,9 @@ class _ChessViewState extends MoveMotionState<ChessView> {
                   duration: const Duration(milliseconds: 140),
                   child: ChessGlyph(piece: piece),
                 ),
-          target: !targets.contains(sq)
+          target: selected != null && board.castleWith(selected, sq) != null
+              ? TargetMark.ring
+              : !targets.contains(sq)
               ? TargetMark.none
               : piece != null
               ? TargetMark.ring

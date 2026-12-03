@@ -11,7 +11,7 @@ import '../../chat/plaintext.dart';
 import '../../media/media_service.dart';
 import '../../media/providers.dart';
 import '../../theme/tokens.dart';
-import 'photo_view.dart' show thumbSize;
+import 'photo_view.dart' show saveVideo, thumbSize;
 
 /// "0:07", "12:30", "1:02:03".
 String videoLength(Duration d) {
@@ -222,6 +222,23 @@ class _VideoViewerState extends ConsumerState<VideoViewer> {
     _hideSoon();
   }
 
+  /// Right-click (or long-press) on the video: Save as….
+  Future<void> _menuAt(Offset global) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(global & Size.zero, Offset.zero & overlay.size),
+      items: const [
+        PopupMenuItem(
+          value: 'save',
+          child: ListTile(leading: Icon(Icons.download_rounded), title: Text('Save as…')),
+        ),
+      ],
+    );
+    if (!mounted) return;
+    if (picked == 'save') await saveVideo(context, ref, widget.body);
+  }
+
   @override
   void dispose() {
     _hide?.cancel();
@@ -296,7 +313,31 @@ class _VideoViewerState extends ConsumerState<VideoViewer> {
           // Every child is positioned, so the stack fills the screen (the body's constraints are
           // loose: an unpositioned button would size it to the button).
           body: Stack(children: [
-            Positioned.fill(child: content),
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onSecondaryTapUp: _state == _Load.expired ? null : (d) => unawaited(_menuAt(d.globalPosition)),
+                onLongPressStart: _state == _Load.expired ? null : (d) => unawaited(_menuAt(d.globalPosition)),
+                child: content,
+              ),
+            ),
+            if (_state != _Load.expired)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: IconButton.filled(
+                      key: const Key('video-save'),
+                      tooltip: 'Save as…',
+                      style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                      icon: const Icon(Icons.download_rounded),
+                      onPressed: () => unawaited(saveVideo(context, ref, widget.body)),
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               top: 0,
               left: 0,
