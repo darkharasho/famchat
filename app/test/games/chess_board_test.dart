@@ -106,6 +106,18 @@ void main() {
     expect(c.at('e1'), isNull);
   });
 
+  test('castleWith maps king + own rook to the castling square', () {
+    final b = ChessBoard.fromFen(
+      'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w Kq - 0 1',
+    );
+    expect(b.castleWith('e1', 'h1'), 'g1');
+    expect(b.castleWith('e1', 'a1'), isNull); // no queenside right
+    expect(b.castleWith('e1', 'e2'), isNull); // not a rook
+    expect(b.castleWith('e8', 'h8'), isNull); // not black's turn
+    final blocked = _play(_start(), []);
+    expect(blocked.castleWith('e1', 'h1'), isNull); // f1, g1 occupied
+  });
+
   test('en passant', () {
     final b = _play(_start(), ['e2e4', 'a7a6', 'e4e5', 'd7d5']);
     expect(b.targetsFrom('e5'), containsAll(['d6', 'e6']));

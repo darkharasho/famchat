@@ -79,6 +79,21 @@ class ChessBoard implements Board {
     ...{for (final m in _movesFrom(square)) m.toAlgebraic},
   ];
 
+  /// Where the king on [from] lands when castling with its own rook on
+  /// [rook] (`e1` + `h1` → `g1`, `e1` + `a1` → `c1`), or null when that
+  /// castle isn't legal now. Lets a player castle by picking king then rook.
+  String? castleWith(String from, String rook) {
+    final k = at(from), r = at(rook);
+    if (k?.role != ChessRole.king || r?.role != ChessRole.rook) return null;
+    if (k!.side != r!.side || from[0] != 'e' || rook[1] != from[1]) return null;
+    final to = switch (rook[0]) {
+      'h' => 'g${from[1]}',
+      'a' => 'c${from[1]}',
+      _ => null,
+    };
+    return to != null && targetsFrom(from).contains(to) ? to : null;
+  }
+
   /// Whether moving [from] to [to] is a legal promotion (needs a suffix).
   bool needsPromotion(String from, String to) =>
       _movesFrom(from).any((m) => m.toAlgebraic == to && m.promotion != null);
