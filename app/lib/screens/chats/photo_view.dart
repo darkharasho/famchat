@@ -1,6 +1,7 @@
 // Photos in a conversation: the thumbnail inside a bubble, and the full-screen viewer.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../chat/db/chat_db.dart';
 import '../../chat/plaintext.dart';
 import '../../media/file_actions.dart';
 import '../../media/image_clipboard.dart';
@@ -140,12 +142,64 @@ Future<Uint8List?> _loadFull(WidgetRef ref, PhotoBody body) {
   return media.load(body.fullRef);
 }
 
-/// The name a saved photo gets: "FamChat photo 2026-11-28 14.05.jpg".
-String photoFileName(PhotoBody body, [DateTime? at]) {
+String _savedName(String what, String ext, DateTime? at) {
   final t = at ?? DateTime.now();
   String two(int n) => n.toString().padLeft(2, '0');
-  final ext = switch (body.mime) { 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', _ => 'jpg' };
-  return 'FamChat photo ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}.${two(t.minute)}.$ext';
+  return 'FamChat $what ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}.${two(t.minute)}.$ext';
+}
+
+/// The name a saved photo gets: "FamChat photo 2026-11-28 14.05.jpg".
+String photoFileName(PhotoBody body, [DateTime? at]) => _savedName(
+      'photo',
+      switch (body.mime) { 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif', _ => 'jpg' },
+      at,
+    );
+
+/// The name a saved video gets: "FamChat video 2026-11-28 14.05.mp4".
+String videoFileName(VideoBody body, [DateTime? at]) =>
+    _savedName('video', switch (body.mime) { 'video/quicktime' => 'mov', 'video/webm' => 'webm', _ => 'mp4' }, at);
+
+/// A photo or video message's body (an album item too), or null.
+Plaintext? mediaBodyOf(MessageRow m) {
+  if ((m.kind != 'photo' && m.kind != 'video') || m.body == null) return null;
+  try {
+    final p = Plaintext.decode(utf8.encode(m.body!));
+    return p is PhotoBody || p is VideoBody ? p : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// "Save as…" for a photo or video message.
+Future<void> saveMedia(BuildContext context, WidgetRef ref, MessageRow m) async {
+  switch (mediaBodyOf(m)) {
+    case final PhotoBody p:
+      await savePhoto(context, ref, p);
+    case final VideoBody v:
+      await saveVideo(context, ref, v);
+    default:
+  }
+}
+
+/// "Copy image" for a photo message; nothing for anything else.
+Future<void> copyPhotoMessage(BuildContext context, WidgetRef ref, MessageRow m) async {
+  if (mediaBodyOf(m) case final PhotoBody p) await copyPhoto(context, ref, p);
+}
+
+/// "Save as…": a copy of the video where the person picks (the web downloads it).
+Future<void> saveVideo(BuildContext context, WidgetRef ref, VideoBody body) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final actions = ref.read(fileActionsProvider);
+  void say(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+  try {
+    final media = ref.read(mediaServiceProvider);
+    if (media == null) throw StateError('signed out');
+    final bytes = await media.load(body.ref);
+    if (bytes == null) return say('That video has expired.');
+    if (await actions.save(name: videoFileName(body), mime: body.mime, bytes: bytes)) say('Saved');
+  } catch (_) {
+    say("Couldn't save that video.");
+  }
 }
 
 /// Whether "Copy image" is offered here.

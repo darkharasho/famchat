@@ -40,8 +40,9 @@ void main() {
       ProviderScope.containerOf(tester.element(find.byType(FamChatApp))).read(routerProvider).go(path);
 
   /// Pumps Alice's app with a direct chat to Bob that exists on the server, and opens it.
-  Future<(ScriptedHubLink, String)> open(WidgetTester tester, {List<Uint8List> picks = const []}) async {
-    setWindow(tester, const Size(400, 800));
+  Future<(ScriptedHubLink, String)> open(WidgetTester tester,
+      {List<Uint8List> picks = const [], Size size = const Size(400, 800)}) async {
+    setWindow(tester, size);
     final hub = await pumpChatApp(
       tester,
       alice,
@@ -56,7 +57,8 @@ void main() {
   }
 
   /// Bob's photo: blobs on the server, the message in Alice's database.
-  Future<PhotoBody> bobsPhoto(WidgetTester tester, String chatId, {Uint8List? full, bool tamperThumb = false}) =>
+  Future<PhotoBody> bobsPhoto(WidgetTester tester, String chatId,
+          {Uint8List? full, bool tamperThumb = false, String? album, int seq = 1}) =>
       inApp(tester, () async {
         final key = newMediaKey();
         final thumbBlob = await encryptMedia(key: key, plaintext: png, purpose: MediaPurpose.thumb);
@@ -70,6 +72,7 @@ void main() {
           width: 8,
           height: 6,
           bytes: (full ?? png).length,
+          album: album,
         );
         await bob.media.upload(key: body.thumbKey, chatId: chatId, kind: 'thumb', bytes: thumbBlob);
         await bob.media.upload(key: body.mediaKey, chatId: chatId, kind: 'photo', bytes: fullBlob);
@@ -77,7 +80,7 @@ void main() {
         await alice.db.insertMessageIfAbsent(MessageRow(
           id: newUlid(),
           chatId: chatId,
-          seq: 1,
+          seq: seq,
           senderUserId: bob.userId,
           senderDeviceId: bob.deviceId,
           kind: 'photo',
@@ -383,5 +386,34 @@ void main() {
     await tester.tap(find.text('Save'));
     await settle(tester);
     expect(files.saved, hasLength(1));
+  });
+
+  chatTestWidgets('right-clicking a photo in an album copies and saves that photo', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      // Desktop-wide: beside the hover buttons a 400-wide window has no room for an album.
+      final (_, chatId) = await open(tester, size: const Size(1000, 800));
+      final first = Uint8List.fromList(img.encodePng(img.Image(width: 16, height: 12)));
+      final second = Uint8List.fromList(img.encodePng(img.Image(width: 20, height: 10)));
+      final album = newUlid();
+      await bobsPhoto(tester, chatId, full: first, album: album, seq: 1);
+      await bobsPhoto(tester, chatId, full: second, album: album, seq: 2);
+      await settle(tester);
+      expect(find.byKey(const Key('album')), findsOneWidget);
+      final tiles = find.descendant(of: find.byKey(const Key('album')), matching: find.byKey(const Key('photo-thumb')));
+      await tester.tap(tiles.at(1), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Copy image'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(clipboard.copied.single, second);
+
+      await tester.tap(tiles.at(0), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      await tester.tap(find.text('Save as…'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(files.saved.single.bytes, first);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

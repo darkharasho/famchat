@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:famchat/chat/chat_sync.dart';
@@ -12,6 +11,8 @@ import 'package:famchat/main.dart';
 import 'package:famchat/media/photo_picker.dart';
 import 'package:famchat/media/providers.dart';
 import 'package:famchat/router.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -39,9 +40,11 @@ void main() {
     VideoPlayerPlatform.instance = platform;
   });
 
-  Future<String> open(WidgetTester tester, {List<PickedMedia> picks = const [], List<Uri>? released}) async {
+  Future<String> open(WidgetTester tester,
+      {List<PickedMedia> picks = const [], List<Uri>? released, FakeFileActions? files}) async {
     setWindow(tester, const Size(400, 800));
-    await pumpChatApp(tester, alice, picker: (source) async => picks, videoFiles: fakeVideoFiles(released: released));
+    await pumpChatApp(tester, alice,
+        picker: (source) async => picks, videoFiles: fakeVideoFiles(released: released), fileActions: files);
     final chatId = await inApp(tester, () => ChatSync(db: alice.db, api: alice.api, hub: alice.hub, me: alice.me).openDirect(bob.userId));
     ProviderScope.containerOf(tester.element(find.byType(FamChatApp))).read(routerProvider).go('/chats/$chatId');
     await settle(tester);
@@ -197,5 +200,39 @@ void main() {
       await settle(tester);
     }
     expect(platform.created.toSet(), hasLength(2));
+  });
+
+  chatTestWidgets('right-clicking a video saves a copy of it', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      final files = FakeFileActions();
+      final chatId = await open(tester, files: files);
+      final file = photoBytes(2000);
+      final (_, id) = await bobsVideo(tester, chatId, file, poster: png);
+      await settle(tester);
+      await tester.tap(find.byKey(Key('video-$id')), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(find.text('Copy image'), findsNothing);
+      await tester.tap(find.text('Save as…'), kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(files.saved.single.bytes, file);
+      expect(files.saved.single.mime, 'video/mp4');
+      expect(files.saved.single.name, matches(RegExp(r'^FamChat video \d{4}-\d\d-\d\d \d\d\.\d\d\.mp4$')));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  chatTestWidgets('the video viewer has Save as…', (tester) async {
+    final files = FakeFileActions();
+    final chatId = await open(tester, files: files);
+    final file = photoBytes(2000);
+    final (_, id) = await bobsVideo(tester, chatId, file, poster: png);
+    await settle(tester);
+    await tester.tap(find.byKey(Key('video-$id')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('video-save')));
+    await settle(tester);
+    expect(files.saved.single.bytes, file);
   });
 }
