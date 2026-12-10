@@ -27,14 +27,15 @@ void main() {
     bob = await backend.addUser('Bob');
   });
 
-  Future<void> open(WidgetTester tester, {Size size = const Size(400, 800), List<MessageRow> messages = const []}) async {
+  Future<void> open(WidgetTester tester,
+      {Size size = const Size(400, 800), List<MessageRow> messages = const [], bool group = false, List<String> more = const []}) async {
     setWindow(tester, size);
     await pumpChatApp(tester, alice);
     await inApp(tester, () async {
       await alice.db.upsertChat(ChatDto(
         id: chatId,
-        kind: 'direct',
-        title: null,
+        kind: group ? 'group' : 'direct',
+        title: group ? 'Family' : null,
         createdBy: alice.userId,
         currentEpoch: 1,
         epochReady: true,
@@ -44,6 +45,7 @@ void main() {
         members: [
           MemberDto(userId: alice.userId, joinedSeq: 0, lastReadSeq: 0),
           MemberDto(userId: bob.userId, joinedSeq: 0, lastReadSeq: 0),
+          for (final u in more) MemberDto(userId: u, joinedSeq: 0, lastReadSeq: 0),
         ],
       ));
       for (final m in messages) {
@@ -58,6 +60,37 @@ void main() {
   TextEditingController text(WidgetTester tester) => tester.widget<TextField>(composer).controller!;
 
   group('picker', () {
+    chatTestWidgets('on desktop the popover opens in a group chat too', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        final carol = await backend.addUser('Carol');
+        MessageRow from(String id, int seq, String user, String text) => MessageRow(
+              id: id,
+              chatId: chatId,
+              seq: seq,
+              senderUserId: user,
+              senderDeviceId: 'x',
+              kind: 'text',
+              body: '{"kind":"text","text":"$text"}',
+              targetId: null,
+              envelope: null,
+              createdAt: DateTime.now().millisecondsSinceEpoch,
+              state: 'sent',
+            );
+        await open(tester, size: const Size(1400, 900), group: true, more: [carol.userId], messages: [
+          for (var i = 1; i <= 30; i++) from('m$i', i, [bob.userId, carol.userId, alice.userId][i % 3], 'hello $i'),
+        ]);
+        await tester.tap(find.byTooltip('Emoji'));
+        await settle(tester);
+        expect(find.byKey(const Key('emoji-popover')), findsOneWidget);
+        await tester.tap(find.text('😀'));
+        await settle(tester);
+        expect(text(tester).text, '😀');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     chatTestWidgets('on a phone, tapping the messages closes the picker', (tester) async {
       await open(tester);
       await tester.tap(find.byTooltip('Emoji'));
