@@ -133,6 +133,8 @@ static const gchar kMenuPath[] = "/MenuBar";
 static const gchar kLauncherPath[] = "/com/canonical/unity/launcherentry/famchat";
 static const gchar kLauncherInterface[] = "com.canonical.Unity.LauncherEntry";
 static const gchar kWatcherName[] = "org.kde.StatusNotifierWatcher";
+// Owned by whatever shows launcher counts (Plasma's task manager, Unity, docks).
+static const gchar kLauncherHostName[] = "com.canonical.Unity";
 
 // The tray menu: 0 is its root.
 enum { kMenuRoot = 0, kMenuOpen = 1, kMenuSeparator = 2, kMenuQuit = 3 };
@@ -147,6 +149,7 @@ struct _DesktopShell {
   guint menu_registration;
   guint launcher_registration;
   guint watcher_watch;
+  guint launcher_host_watch;
   // A StatusNotifierWatcher runs.
   gboolean available;
   // Dart wants the icon shown.
@@ -415,6 +418,21 @@ static void launcher_method_call(GDBusConnection* bus, const gchar* sender,
       g_variant_new("(s@a{sv})", self->app_uri, launcher_properties(self)));
 }
 
+static void emit_count(DesktopShell* self) {
+  g_dbus_connection_emit_signal(
+      self->bus, nullptr, kLauncherPath, kLauncherInterface, "Update",
+      g_variant_new("(s@a{sv})", self->app_uri, launcher_properties(self)),
+      nullptr);
+}
+
+// The count is only sent when it changes, and a task manager that starts later
+// (Plasma at login, or after a restart) never asks for it: send it again then.
+static void launcher_host_appeared(GDBusConnection* bus, const gchar* name,
+                                   const gchar* owner, gpointer user_data) {
+  DesktopShell* self = static_cast<DesktopShell*>(user_data);
+  if (self->count > 0) emit_count(self);
+}
+
 // --- Registering the icon with the watcher ---
 
 static void register_done(GObject* source, GAsyncResult* result,
@@ -539,6 +557,9 @@ DesktopShell* desktop_shell_new(const gchar* app_id,
   self->watcher_watch = g_bus_watch_name_on_connection(
       self->bus, kWatcherName, G_BUS_NAME_WATCHER_FLAGS_NONE, watcher_appeared,
       watcher_vanished, self, nullptr);
+  self->launcher_host_watch = g_bus_watch_name_on_connection(
+      self->bus, kLauncherHostName, G_BUS_NAME_WATCHER_FLAGS_NONE,
+      launcher_host_appeared, nullptr, self, nullptr);
   return self;
 }
 
@@ -547,6 +568,9 @@ void desktop_shell_free(DesktopShell* self) {
   g_cancellable_cancel(self->cancellable);
   hide_item(self);
   if (self->watcher_watch != 0) g_bus_unwatch_name(self->watcher_watch);
+  if (self->launcher_host_watch != 0) {
+    g_bus_unwatch_name(self->launcher_host_watch);
+  }
   if (self->bus != nullptr) {
     for (guint id : {self->item_registration, self->menu_registration,
                      self->launcher_registration}) {
@@ -592,8 +616,5 @@ void desktop_shell_set_tray(DesktopShell* self, gboolean visible,
 void desktop_shell_set_count(DesktopShell* self, gint64 count) {
   self->count = count < 0 ? 0 : count;
   if (self->bus == nullptr) return;
-  g_dbus_connection_emit_signal(
-      self->bus, nullptr, kLauncherPath, kLauncherInterface, "Update",
-      g_variant_new("(s@a{sv})", self->app_uri, launcher_properties(self)),
-      nullptr);
+  emit_count(self);
 }
