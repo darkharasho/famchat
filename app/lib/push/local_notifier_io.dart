@@ -1,5 +1,6 @@
 // Desktop notifications through flutter_local_notifications: UserNotifications on macOS, toast
 // notifications on Windows, the freedesktop notification service (D-Bus) on Linux.
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -12,6 +13,9 @@ LocalNotifier? createLocalNotifier() => switch (defaultTargetPlatform) {
       _ => null,
     };
 
+/// How soon Plasma refuses a repeat of the last notification's text: under a second, plus margin.
+const _plasmaRepeatWindow = Duration(milliseconds: 1500);
+
 class DesktopLocalNotifier implements LocalNotifier {
   DesktopLocalNotifier({FlutterLocalNotificationsPlugin? plugin, TargetPlatform? platform})
       : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
@@ -20,6 +24,9 @@ class DesktopLocalNotifier implements LocalNotifier {
   final FlutterLocalNotificationsPlugin _plugin;
   final TargetPlatform _platform;
   bool _ready = false;
+
+  /// Linux: the text and time of the last notification shown (see [show]).
+  (String, String, DateTime)? _last;
 
   @override
   bool get needsPermission => false;
@@ -52,8 +59,9 @@ class DesktopLocalNotifier implements LocalNotifier {
       // (requestPermission asks, after sign-in). Reading that as "not ready" kept FamChat from
       // ever asking macOS or showing a notification, so it never appeared in System Settings.
       _ready = initialized == true || _platform == TargetPlatform.macOS;
-      // A tap on a notification left in the notification center that launched the app.
-      final launch = _ready ? await _plugin.getNotificationAppLaunchDetails() : null;
+      // A tap on a notification left in the notification center that launched the app. Linux has
+      // no such thing (the plugin throws UnimplementedError there).
+      final launch = _ready && _platform != TargetPlatform.linux ? await _plugin.getNotificationAppLaunchDetails() : null;
       final route = launch?.notificationResponse?.payload;
       if (launch?.didNotificationLaunchApp == true && isChatRoute(route)) onTap(route!);
     } catch (e) {
@@ -78,7 +86,15 @@ class DesktopLocalNotifier implements LocalNotifier {
       // (Notify's replaces_id), and Plasma only updates a replaced notification in its history, with
       // no popup. Closing the chat's last notification first makes each message a new one that pops
       // up; the chat still keeps a single notification.
-      if (_platform == TargetPlatform.linux) await _plugin.cancel(id: id);
+      if (_platform == TargetPlatform.linux) {
+        // Plasma refuses a notification with the same text as the last one within a second
+        // (ExcessNotificationGeneration). Closing the chat's notification first would then leave
+        // none at all, so keep the one on screen: it already says this.
+        final now = clock.now(), last = _last;
+        if (last != null && last.$1 == title && last.$2 == body && now.difference(last.$3) < _plasmaRepeatWindow) return;
+        _last = (title, body, now);
+        await _plugin.cancel(id: id);
+      }
       await _plugin.show(
         id: id,
         title: title,
