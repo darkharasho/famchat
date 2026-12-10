@@ -27,7 +27,7 @@ class DesktopLocalNotifier implements LocalNotifier {
   @override
   Future<void> init(void Function(String route) onTap) async {
     try {
-      _ready = await _plugin.initialize(
+      final initialized = await _plugin.initialize(
             settings: const InitializationSettings(
               macOS: DarwinInitializationSettings(
                 requestAlertPermission: false,
@@ -47,8 +47,11 @@ class DesktopLocalNotifier implements LocalNotifier {
               final route = r.payload;
               if (isChatRoute(route)) onTap(route!);
             },
-          ) ??
-          false;
+          );
+      // macOS: initialize returns the permission result, false here since it asks for none
+      // (requestPermission asks, after sign-in). Reading that as "not ready" kept FamChat from
+      // ever asking macOS or showing a notification, so it never appeared in System Settings.
+      _ready = initialized == true || _platform == TargetPlatform.macOS;
       // A tap on a notification left in the notification center that launched the app.
       final launch = _ready ? await _plugin.getNotificationAppLaunchDetails() : null;
       final route = launch?.notificationResponse?.payload;
@@ -64,7 +67,7 @@ class DesktopLocalNotifier implements LocalNotifier {
     if (!_ready) return false;
     if (_platform != TargetPlatform.macOS) return true;
     final mac = _plugin.resolvePlatformSpecificImplementation<MacOSFlutterLocalNotificationsPlugin>();
-    return await mac?.requestPermissions(alert: true, sound: true) ?? false;
+    return await mac?.requestPermissions(alert: true, badge: true, sound: true) ?? false;
   }
 
   @override
