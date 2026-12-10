@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:famchat/push/local_notifier_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -24,7 +25,10 @@ class FakePlugin implements FlutterLocalNotificationsPlugin {
   T? resolvePlatformSpecificImplementation<T extends FlutterLocalNotificationsPlatform>() => mac is T ? mac as T : null;
 
   @override
-  Future<NotificationAppLaunchDetails?> getNotificationAppLaunchDetails() async => null;
+  Future<NotificationAppLaunchDetails?> getNotificationAppLaunchDetails() async {
+    calls.add('launchDetails');
+    return null;
+  }
 
   @override
   Future<void> cancel({required int id, String? tag}) async => calls.add('cancel $id');
@@ -82,7 +86,7 @@ void main() {
   test('macOS and Windows replace in place', () async {
     for (final p in [TargetPlatform.macOS, TargetPlatform.windows]) {
       final plugin = await showTwice(p);
-      expect(plugin.calls, ['show 7 one', 'show 7 two'], reason: '$p');
+      expect(plugin.calls, ['launchDetails', 'show 7 one', 'show 7 two'], reason: '$p');
     }
   });
 
@@ -94,6 +98,26 @@ void main() {
     await n.init((_) {});
     expect(await n.requestPermission(), isTrue);
     await n.show(id: 7, title: 'Amanda', body: 'one', route: '/chats/c');
-    expect(plugin.calls, ['requestPermissions alert=true badge=true sound=true', 'show 7 one']);
+    expect(plugin.calls, ['launchDetails', 'requestPermissions alert=true badge=true sound=true', 'show 7 one']);
+  });
+
+  test('Linux skips a repeat Plasma would reject, keeping the one on screen', () async {
+    // Plasma refuses a notification with the same text as the last one within a second
+    // (ExcessNotificationGeneration); closing the chat's notification first would leave none.
+    final plugin = FakePlugin();
+    final n = DesktopLocalNotifier(plugin: plugin, platform: TargetPlatform.linux);
+    await n.init((_) {});
+    final t0 = DateTime(2026, 12, 10, 12);
+    Future<void> showAt(Duration after, String body) =>
+        withClock(Clock.fixed(t0.add(after)), () => n.show(id: 7, title: 'Amanda', body: body, route: '/chats/c'));
+    await showAt(Duration.zero, 'New message');
+    await showAt(const Duration(milliseconds: 400), 'New message');
+    await showAt(const Duration(milliseconds: 600), 'something else');
+    await showAt(const Duration(seconds: 3), 'something else');
+    expect(plugin.calls, [
+      'cancel 7', 'show 7 New message',
+      'cancel 7', 'show 7 something else',
+      'cancel 7', 'show 7 something else',
+    ]);
   });
 }
