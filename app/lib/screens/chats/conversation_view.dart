@@ -45,6 +45,7 @@ import '../../media/send_media.dart';
 import '../../chat/plaintext.dart';
 import '../../media/staged_media.dart';
 import '../../media/providers.dart';
+import '../../push/providers.dart' show appInFront;
 import '../../voice/providers.dart';
 import '../../voice/recording.dart';
 import '../../voice/waveform.dart';
@@ -53,6 +54,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/person_avatar.dart';
 import '../../widgets/typing_dots.dart';
+import '../../window/window_controls.dart';
 import 'chat_list.dart' show messageSnippet;
 import 'chats_shell.dart' show shortcutModifier;
 import 'emoji_input.dart';
@@ -93,6 +95,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   final _focus = FocusNode();
   late final VoiceRecording _recording;
   late final ProviderContainer _container;
+
+  /// Marks the chat read on coming back to the front (see [_markRead]).
+  late final AppLifecycleListener _lifecycle;
 
   /// Where a recording goes, fixed when it starts: the clip still sends if the user leaves the chat
   /// while the recorder is finishing (when `ref` can no longer be used).
@@ -316,6 +321,8 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
       });
     }
     HardwareKeyboard.instance.addHandler(_typeToFocus);
+    _lifecycle = AppLifecycleListener(onResume: _markReadNow);
+    WindowControls.instance.hidden.addListener(_markReadNow);
     _draftKey = '${ref.read(myUserIdProvider)}|${widget.chatId}';
     _text.addListener(() {
       final empty = _text.text.trim().isEmpty;
@@ -700,6 +707,8 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   void dispose() {
     unawaited(_webPaste?.cancel());
     HardwareKeyboard.instance.removeHandler(_typeToFocus);
+    _lifecycle.dispose();
+    WindowControls.instance.hidden.removeListener(_markReadNow);
     _recording.dispose(); // discards an unsent recording (one being finished still sends)
     // No voice keeps playing without its bubble on screen (after this frame: providers cannot change
     // while the tree is building).
@@ -776,11 +785,15 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     }
   }
 
-  void _markRead() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(ref.read(chatSyncProvider)?.markRead(widget.chatId));
-    });
+  /// Marks what's here read, only while the user can see it: a desktop app left open on a chat in
+  /// the background (or hidden to the tray) keeps new messages unread, so the taskbar and tray
+  /// show them, until it's back in front. A state not reported yet (null) counts as in front.
+  void _markRead() => WidgetsBinding.instance.addPostFrameCallback((_) => _markReadNow());
+
+  void _markReadNow() {
+    if (!mounted) return;
+    if (WidgetsBinding.instance.lifecycleState != null && !appInFront()) return;
+    unawaited(ref.read(chatSyncProvider)?.markRead(widget.chatId));
   }
 
   Future<void> _send() async {

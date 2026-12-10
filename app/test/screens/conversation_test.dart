@@ -168,6 +168,20 @@ void main() {
     expect((await inApp(tester, () => alice.db.chatById(chatId)))!.myLastReadSeq, 1);
   });
 
+  chatTestWidgets('a message that comes while the app is in the background stays unread until it is back', (tester) async {
+    // The open chat once marked everything read as it came, so a desktop app left on a chat never
+    // showed an unread count (taskbar, tray) and told the sender it was seen.
+    await open(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await inApp(tester, () => alice.db.insertMessageIfAbsent(row('m1', 1, bob.userId, 'knock knock')));
+    await settle(tester);
+    expect(find.text('knock knock'), findsOneWidget);
+    expect((await inApp(tester, () => alice.db.chatById(chatId)))!.myLastReadSeq, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect((await inApp(tester, () => alice.db.chatById(chatId)))!.myLastReadSeq, 1);
+  });
+
   chatTestWidgets('long-press reacts and the count shows', (tester) async {
     await open(tester, messages: [row('m1', 1, bob.userId, 'cake?')]);
     await tester.longPress(find.text('cake?'));
