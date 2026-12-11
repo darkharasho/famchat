@@ -26,7 +26,7 @@ void main() {
 
   Future<void> openOperator(WidgetTester tester, {bool operator = true}) async {
     await pumpApp(tester, server: server, kv: MemorySecureKv());
-    await signInDirectly(tester, server, name: 'Michael', admin: true, operator: operator);
+    await signInDirectly(tester, server, name: 'Alex', admin: true, operator: operator);
     appRouter(tester).go('/settings/operator');
     await tester.pumpAndSettle();
   }
@@ -96,7 +96,7 @@ void main() {
   group('Settings', () {
     Future<void> openSettings(WidgetTester tester, {required bool operator}) async {
       await pumpApp(tester, server: server, kv: MemorySecureKv());
-      await signInDirectly(tester, server, name: 'Michael', admin: true, operator: operator);
+      await signInDirectly(tester, server, name: 'Alex', admin: true, operator: operator);
       appRouter(tester).go('/settings');
       await tester.pumpAndSettle();
     }

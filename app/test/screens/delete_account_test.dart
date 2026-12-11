@@ -96,7 +96,7 @@ void main() {
 
   testWidgets("the operator deletes someone's account after confirming", (tester) async {
     await pumpApp(tester, server: server, kv: kv);
-    await signInDirectly(tester, server, name: 'Michael', admin: true);
+    await signInDirectly(tester, server, name: 'Alex', admin: true);
     final momId = await addMember(tester, 'Mom');
     appRouter(tester).go('/settings/families/1');
     await tester.pumpAndSettle();

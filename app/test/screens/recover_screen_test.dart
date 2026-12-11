@@ -16,7 +16,7 @@ void main() {
   setUp(() => server = FakeServer());
 
   /// Another device, signed in as an admin, outside the app under test.
-  Future<AdminService> adminElsewhere(WidgetTester tester, {String name = 'Michael'}) async {
+  Future<AdminService> adminElsewhere(WidgetTester tester, {String name = 'Alex'}) async {
     final c = ProviderContainer(overrides: sessionOverrides(server, MemorySecureKv()));
     addTearDown(c.dispose);
     return (await tester.runAsync(() async {
@@ -67,9 +67,9 @@ void main() {
     await tester.tap(find.byKey(const Key('recover-button')));
     await tester.pumpAndSettle();
     expect(find.text('No chats yet'), findsOneWidget);
-    final michael = server.users.values.singleWhere((u) => u.name == 'Michael');
-    expect(server.liveDevices(michael.id).map((d) => d.name), ['Laptop']);
-    expect(michael.recoveryPub, isNull, reason: 'single use');
+    final alex = server.users.values.singleWhere((u) => u.name == 'Alex');
+    expect(server.liveDevices(alex.id).map((d) => d.name), ['Laptop']);
+    expect(alex.recoveryPub, isNull, reason: 'single use');
   });
 
   testWidgets('a wrong or malformed code shows an error', (tester) async {

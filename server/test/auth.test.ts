@@ -225,8 +225,8 @@ describe("bootstrap invites after first user", () => {
     SELF.fetch(`${BASE}/api/admin/bootstrap`, jsonReq("POST", { name }, { authorization: "Bearer test-bootstrap-secret" }));
 
   it("a second unused bootstrap invite is dead once any user exists", async () => {
-    const a = await (await bootstrap("Michael")).json<{ inviteToken: string }>();
-    const b = await (await bootstrap("Michael")).json<{ inviteToken: string }>();
+    const a = await (await bootstrap("Alex")).json<{ inviteToken: string }>();
+    const b = await (await bootstrap("Alex")).json<{ inviteToken: string }>();
     expect((await redeem(await redeemBody(b.inviteToken))).status).toBe(201);
     const late = await redeem(await redeemBody(a.inviteToken));
     expect(late.status).toBe(410);

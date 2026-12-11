@@ -790,7 +790,7 @@ Byte strings (`str` = u16be length ‖ UTF-8, keys raw 32 bytes, `u64` = two big
      a former user (no shared family) also accepts a trusted admin of any of this device's families. Kind `recovery`: `recoverySig` verifies the recovery key under `oldIdentityPub`,
      a key this device trusts.
    - If `oldIdentityPub` is the trusted key and `signerPub` is the admin's **current** trusted key:
-     show "Mom's account was reset by Michael" in every chat shared with the user (a newer reset of
+     show "Mom's account was reset by Alex" in every chat shared with the user (a newer reset of
      the same key replaces an unclaimed one), and count devices certified only by the old key as
      revoked. If the reset is completed and its claim verifies, trust `newIdentityPub` automatically
      (no manual key-change banner) and add wraps of every held epoch for the new device.

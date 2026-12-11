@@ -2121,7 +2121,7 @@ class _ComposeBanner extends StatelessWidget {
   }
 }
 
-/// "Mom's account was reset by Michael." (spec "Admin recovery"), or the recovery-code variant.
+/// "Mom's account was reset by Alex." (spec "Admin recovery"), or the recovery-code variant.
 String resetBannerText(ResetRow r, Map<String, UserRow> users) {
   final who = users[r.userId]?.name ?? 'Someone';
   if (r.signerKind == 'recovery') {

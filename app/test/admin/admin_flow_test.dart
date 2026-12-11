@@ -42,7 +42,7 @@ void main() {
   String userIdOf(ProviderContainer c) => (c.read(sessionProvider) as SignedIn).session.userId;
 
   test('reset link signs the same user in with a new key and a valid claim', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     final mom = await member('Mom');
     final momId = userIdOf(mom);
     final oldKey = server.users[momId]!.identityPub;
@@ -64,7 +64,7 @@ void main() {
   });
 
   test('a reset link without its claim part is refused', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     final mom = await member('Mom');
     final link = await adminOf(admin).resetUser(userIdOf(mom), currentIdentityPub: server.users[userIdOf(mom)]!.identityPub);
     final token = splitInvite(parseInviteToken(link.url)!).token;
@@ -76,7 +76,7 @@ void main() {
   });
 
   test('make admin signs v2 and posts to /families/1/admins/:id', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     final dad = await member('Dad');
     final adminId = userIdOf(admin), dadId = userIdOf(dad);
     await adminOf(admin).makeAdmin(dadId, familyId: 1);
@@ -97,7 +97,7 @@ void main() {
   });
 
   test('make admin in a family the server has no such family for is refused', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     final dad = await member('Dad');
     await expectLater(
       adminOf(admin).makeAdmin(userIdOf(dad), familyId: 2),
@@ -107,7 +107,7 @@ void main() {
   });
 
   test('recovery code: saved, then recovers the admin account on a new device once', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     expect((await admin.read(apiClientProvider).me()).recoveryCodeSet, isFalse);
     final code = await adminOf(admin).createRecoveryCode();
     expect((await admin.read(apiClientProvider).me()).recoveryCodeSet, isTrue);
@@ -130,7 +130,7 @@ void main() {
   });
 
   test('a wrong recovery code is refused', () async {
-    final admin = await member('Michael', admin: true);
+    final admin = await member('Alex', admin: true);
     await adminOf(admin).createRecoveryCode();
     final c = await signedOut();
     await expectLater(

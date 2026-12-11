@@ -166,7 +166,7 @@ describe("POST /api/admin/users/:id/reset", () => {
   });
 
   it("reset revokes devices, rotates chats, cancels pairings and returns a link", async () => {
-    const admin = await insertUserWithDevice({ admin: true, name: "Michael" });
+    const admin = await insertUserWithDevice({ admin: true, name: "Alex" });
     const mom = await insertUserWithDevice({ name: "Mom" });
     const bob = await insertUserWithDevice({ name: "Bob" });
     const direct = await createDirect(admin, mom);

@@ -15,19 +15,19 @@ beforeEach(resetDb);
 describe("POST /api/admin/bootstrap", () => {
   it("creates an admin invite", async () => {
     const before = Date.now();
-    const res = await bootstrap({ name: "Michael" });
+    const res = await bootstrap({ name: "Alex" });
     expect(res.status).toBe(201);
     const body = await res.json<{ inviteToken: string; inviteUrl: string; expiresAt: number }>();
     expect(body.inviteUrl).toBe(`https://famchat.dev/join#${body.inviteToken}`);
     expect(Math.abs(body.expiresAt - (before + 7 * DAY))).toBeLessThan(60_000);
     const row = await env.DB.prepare("SELECT * FROM invites").first<Record<string, unknown>>();
     expect(row?.make_admin).toBe(1);
-    expect(row?.name).toBe("Michael");
+    expect(row?.name).toBe("Alex");
     expect(row?.token_hash).toBe(await sha256Hex(body.inviteToken));
   });
 
   it("wrong secret -> 401 and no invite", async () => {
-    const res = await bootstrap({ name: "Michael" }, "nope");
+    const res = await bootstrap({ name: "Alex" }, "nope");
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "unauthorized" });
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM invites").first<number>("n");
@@ -41,7 +41,7 @@ describe("POST /api/admin/bootstrap", () => {
 
   it("after a user exists -> 409 already_bootstrapped", async () => {
     await insertUserWithDevice();
-    const res = await bootstrap({ name: "Michael" });
+    const res = await bootstrap({ name: "Alex" });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already_bootstrapped" });
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM invites").first<number>("n");
@@ -49,7 +49,7 @@ describe("POST /api/admin/bootstrap", () => {
   });
 
   it("redeeming the bootstrap invite makes the operator and owner of family #1", async () => {
-    const { inviteToken } = await (await bootstrap({ name: "Michael" })).json<{ inviteToken: string }>();
+    const { inviteToken } = await (await bootstrap({ name: "Alex" })).json<{ inviteToken: string }>();
     const res = await SELF.fetch(`${BASE}/api/auth/invite/redeem`, jsonReq("POST", await redeemBody(inviteToken, await makeKeys())));
     expect(res.status).toBe(201);
     const { userId } = await res.json<{ userId: string }>();
@@ -61,7 +61,7 @@ describe("POST /api/admin/bootstrap", () => {
 
   it("is refused while family #1 has a live member or an operator exists", async () => {
     await insertUserWithDevice({ operator: true, families: [] });
-    const res = await bootstrap({ name: "Michael" });
+    const res = await bootstrap({ name: "Alex" });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already_bootstrapped" });
   });
@@ -73,9 +73,9 @@ describe("POST /api/admin/bootstrap", () => {
   });
 
   it("trims the name", async () => {
-    await bootstrap({ name: "  Michael  " });
+    await bootstrap({ name: "  Alex  " });
     const row = await env.DB.prepare("SELECT name FROM invites").first<string>("name");
-    expect(row).toBe("Michael");
+    expect(row).toBe("Alex");
   });
 });
 

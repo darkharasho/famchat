@@ -92,7 +92,7 @@ describe("recovery key and pending families", () => {
 
 describe("POST /api/auth/recover", () => {
   it("recover with the code signs in, revokes old devices and clears the key", async () => {
-    const admin = await insertUserWithDevice({ admin: true, name: "Michael" });
+    const admin = await insertUserWithDevice({ admin: true, name: "Alex" });
     const mom = await insertUserWithDevice({ name: "Mom" });
     const direct = await createDirect(admin, mom);
     const { rk } = await registerRecovery(admin);
@@ -145,10 +145,10 @@ describe("POST /api/auth/recover", () => {
   });
 
   it("an admin reset makes an earlier recovery code useless", async () => {
-    const michael = await insertUserWithDevice({ admin: true, name: "Michael" });
+    const alex = await insertUserWithDevice({ admin: true, name: "Alex" });
     const mom = await insertUserWithDevice({ admin: true, name: "Mom" });
     const { rk } = await registerRecovery(mom); // e.g. a thief with Mom's phone
-    const out = await resetUser(michael, mom);
+    const out = await resetUser(alex, mom);
     expect(await env.DB.prepare("SELECT recovery_pub FROM users WHERE id = ?").bind(mom.userId).first("recovery_pub")).toBeNull();
     const { keys } = await redeemReset(out.inviteToken, out.resetId, out.claim);
     const stale = await recoverBody(mom.userId, keys.identityPub, rk);

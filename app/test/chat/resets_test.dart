@@ -232,7 +232,7 @@ void main() {
   test('history signed by an admin key learned from its own history verifies (any order)', () async {
     final admin2 = await K.make();
     final dad1 = await K.make(), dad2 = await K.make();
-    // Mom (second admin) reset Michael; earlier, Michael (old key) had reset Dad.
+    // Mom (second admin) reset Alex; earlier, Alex (old key) had reset Dad.
     final dadReset = await makeReset(userId: 'DAD', signerUserId: 'ADM', signer: admin, old: dad1, next: dad2);
     final adminReset = await makeReset(userId: 'ADM', signerUserId: 'MOM', signer: mom1, old: admin, next: admin2);
     final out = await resolve([

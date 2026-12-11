@@ -18,10 +18,10 @@ void main() {
     server = FakeServer();
   });
 
-  /// Admin Michael signed in, Mom with one device; opens family 1's screen.
+  /// Admin Alex signed in, Mom with one device; opens family 1's screen.
   Future<void> openFamily(WidgetTester tester, {bool operator = true}) async {
     await pumpApp(tester, server: server, kv: MemorySecureKv());
-    await signInDirectly(tester, server, name: 'Michael', admin: true, operator: operator);
+    await signInDirectly(tester, server, name: 'Alex', admin: true, operator: operator);
     final momKey = await tester.runAsync(() async => b64url(await publicKeyOf(await newIdentityKey())));
     momId = server.addUser('Mom', identityPub: momKey!);
     server.addDevice(momId, name: 'Phone');
@@ -40,7 +40,7 @@ void main() {
 
   testWidgets('lists the family with admins and devices', (tester) async {
     await openFamily(tester);
-    expect(find.text('Michael'), findsOneWidget);
+    expect(find.text('Alex'), findsOneWidget);
     expect(find.text('You, Owner, 1 device'), findsOneWidget);
     expect(find.text('Mom'), findsOneWidget);
     expect(find.text('1 device'), findsOneWidget);
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpAndSettle();
     final shown = tester.widget<SelectableText>(find.byKey(const Key('recovery-code'))).data!;
     expect(shown, matches(RegExp(r'^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$')));
-    final me = server.users.values.firstWhere((u) => u.name == 'Michael');
+    final me = server.users.values.firstWhere((u) => u.name == 'Alex');
     expect(me.recoveryPub, isNotNull);
     expect(me.recoveryPub, isNot(contains(shown.replaceAll('-', ''))));
     await tester.tap(find.byKey(const Key('copy-recovery-code')));
@@ -132,7 +132,7 @@ void main() {
 
   testWidgets('home asks admins to finish setup until the code is saved', (tester) async {
     await pumpApp(tester, server: server, kv: MemorySecureKv());
-    await signInDirectly(tester, server, name: 'Michael', admin: true);
+    await signInDirectly(tester, server, name: 'Alex', admin: true);
     expect(find.byKey(const Key('admin-setup-banner')), findsOneWidget);
     await tester.tap(find.text('Set up'));
     await tester.pumpAndSettle();
@@ -202,15 +202,15 @@ void main() {
   group('another family', () {
     late String dadId, kidId;
 
-    /// Family 2 ("Joneses"): Michael with [role], Dad its other admin, Kid a member. Mom is only in
+    /// Family 2 ("Joneses"): Alex with [role], Dad its other admin, Kid a member. Mom is only in
     /// family 1.
     Future<void> openFamily2(WidgetTester tester, {String role = 'admin', bool owner = false, bool dadAdmin = true}) async {
       server.extraFamilies.add(
           {'id': 2, 'name': 'Joneses', 'status': 'approved', 'role': role, 'owner': owner, 'memberCount': 3, 'createdAt': 2});
       await pumpApp(tester, server: server, kv: MemorySecureKv());
-      await signInDirectly(tester, server, name: 'Michael', admin: true, operator: false);
-      final michael = server.users.values.singleWhere((u) => u.name == 'Michael')..familyRoles[2] = role;
-      if (owner) server.extraFamilies.single['ownerId'] = michael.id;
+      await signInDirectly(tester, server, name: 'Alex', admin: true, operator: false);
+      final alex = server.users.values.singleWhere((u) => u.name == 'Alex')..familyRoles[2] = role;
+      if (owner) server.extraFamilies.single['ownerId'] = alex.id;
       Future<String> key() async => b64url(await publicKeyOf(await newIdentityKey()));
       final keys = (await tester.runAsync(() async => [await key(), await key(), await key()]))!;
       momId = server.addUser('Mom', identityPub: keys[0]);
@@ -225,7 +225,7 @@ void main() {
       appRouter(tester).go('/settings/families/2');
       await tester.pumpAndSettle();
       if (owner) {
-        // The owner's id only exists once Michael has signed in: read the families again.
+        // The owner's id only exists once Alex has signed in: read the families again.
         await tester.tap(find.byTooltip('Refresh'));
         await tester.pumpAndSettle();
       }
@@ -251,7 +251,7 @@ void main() {
       await openFamily2(tester);
       expect(find.text('Joneses'), findsOneWidget);
       expect(find.text('3 people'), findsOneWidget);
-      expect(find.text('Michael'), findsOneWidget);
+      expect(find.text('Alex'), findsOneWidget);
       expect(find.text('You, Admin, 1 device'), findsOneWidget);
       expect(find.text('Dad'), findsOneWidget);
       expect(find.text('Admin, No devices'), findsOneWidget);
@@ -329,7 +329,7 @@ void main() {
     testWidgets('the last admin is told to make another admin before leaving', (tester) async {
       await openFamily2(tester, dadAdmin: false);
       await leave(tester);
-      expect(server.log, contains('DELETE /api/families/2/members/${server.users.values.singleWhere((u) => u.name == 'Michael').id} -> 409'));
+      expect(server.log, contains('DELETE /api/families/2/members/${server.users.values.singleWhere((u) => u.name == 'Alex').id} -> 409'));
       expect(find.text("You're the last admin. Make someone else an admin first."), findsOneWidget);
       expect(appRouter(tester).state.uri.path, '/settings/families/2');
     });
@@ -367,7 +367,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Club'), findsOneWidget);
       expect(find.text('Waiting for approval'), findsOneWidget);
-      expect(find.text('Michael'), findsNothing);
+      expect(find.text('Alex'), findsNothing);
       expect(find.text('Invite someone'), findsNothing);
       expect(find.byKey(const Key('recovery-code-card')), findsNothing);
       expect(find.byTooltip('Rename'), findsOneWidget);

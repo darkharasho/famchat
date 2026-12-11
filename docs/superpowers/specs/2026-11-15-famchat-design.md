@@ -150,7 +150,7 @@ encrypted message. R2 holds only ciphertext.
 
 1. The admin taps "Reset account". The user signs in on a new device with a fresh one-time link, which creates a **new identity key**.
 2. The server records a reset event signed by the admin's identity key, and revokes the user's old devices and tokens.
-3. Other members' devices verify the admin signature, show "Mom's account was reset by Michael" in every shared chat,
+3. Other members' devices verify the admin signature, show "Mom's account was reset by Alex" in every shared chat,
    and wrap all past epochs for Mom's new device. Her history comes back from them, not from the admin.
 
 What this does and doesn't protect:
