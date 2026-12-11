@@ -75,7 +75,7 @@ void main() {
     expect(b.stockCount, 1);
     expect(b.toMove, first);
     final e = b.events.single;
-    expect((e.asker, e.rank, e.given, e.drawn, e.again), (first, 5, 2, null, true));
+    expect((e.asker, e.rank, e.given, e.drawn, e.again), (0, 5, 2, null, true));
   });
 
   test('go fish: draws top of stock, turn passes', () {
@@ -129,7 +129,7 @@ void main() {
     );
     expect(b.books(first), [5]);
     expect(b.hand(first), [c(8, 0)]);
-    expect(b.events.single.booked, [(first, 5)]);
+    expect(b.events.single.booked, [(0, 5)]);
     expect(b.scores, (1, 0));
 
     // A go-fish draw can complete a book too.
@@ -235,8 +235,8 @@ void main() {
       b = ask(b, b.toMove == first ? 2 : 3);
     }
     expect(b.events, hasLength(200));
-    expect(b.events.last.asker, second);
-    expect(b.events.first.asker, first);
+    expect(b.events.last.asker, 1);
+    expect(b.events.first.asker, 0);
   });
 
   test('play never mutates the board', () {
