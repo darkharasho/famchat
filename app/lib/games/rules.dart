@@ -190,6 +190,6 @@ Board initialBoard(
     case GameType.war:
       return WarBoard.deal(seed ?? 0, wholeDeck: wholeDeck, twosBeatAces: twosBeatAces);
     case GameType.landlord:
-      return LandlordBoard.setup(seed ?? 0);
+      return LandlordBoard.setup(seed ?? 0, players: players);
   }
 }
