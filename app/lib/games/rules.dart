@@ -184,7 +184,7 @@ Board initialBoard(
     case GameType.reversi:
       return ReversiBoard.initial();
     case GameType.dotsandboxes:
-      return DotsAndBoxesBoard.initial();
+      return DotsAndBoxesBoard.initial(players);
     case GameType.gofish:
       return GoFishBoard.deal(seed ?? 0);
     case GameType.war:
