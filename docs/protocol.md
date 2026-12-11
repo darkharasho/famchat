@@ -298,10 +298,10 @@ Move fields of `play`:
   A `war` game may also carry `"twos":"beat_aces"` (a house rule picked when starting it, kept by a rematch): a 2
   beats an ace; the ace still beats every other card, and the 2 still loses to them. Other games, and other values,
   ignore the field.
-- Landlord: `{"a": "<action>", ...}`. A two-player property-trading game on a 40-space board (`0..39` clockwise
+- Landlord: `{"a": "<action>", ...}`. A property-trading game for 2 to 6 players on a 40-space board (`0..39` clockwise
   from Start; prices, rents and the two 16-card decks, Luck ids `0..15` and Family Fund `16..31`, are fixed in
   `app/lib/games/landlord/`). Setup: the generator is created from the seed, Luck `[0..15]` is shuffled, then
-  Family Fund `[16..31]`; both start with 1500 at Start. Dice are `randInt(6) + 1` twice. Cards are drawn from the
+  Family Fund `[16..31]`; everyone starts with 1500 at Start. Dice are `randInt(6) + 1` twice. Cards are drawn from the
   top and go to the bottom before they take effect; a get out of jail free card is held until used. Whoever must
   act sends the next `play`: a player in debt, else the receiver of a trade
   offer, else the turn player. Actions: `roll`, `pay_bail`, `use_card`, `buy`, `decline` (no auction: the property stays
@@ -310,6 +310,17 @@ Move fields of `play`:
   `bankrupt`. A payment that can't be made becomes a debt the debtor clears by selling or mortgaging (it is paid
   as soon as the cash covers it); a debtor who can't raise enough even by selling everything is bankrupt and the
   other player wins (reason `bankrupt`). Draw offers are allowed.
+  With three or more players (seats `0..n-1` in `players` order, the turn passing up the seats and skipping
+  players who are out): an `offer` must carry `"with":<seat>`, the player it is for (in the game, not the
+  offerer); only they `accept` or `reject` it. With two players `with` must be absent (an offer carrying it is
+  refused). The cards "pay the other player 50" and "collect 10 from the other player" pay or collect from each
+  player still in, in seat order after the drawer. A bankrupt player is out: owing a player, that player gets
+  their cash, jail-free cards and properties as they are (buildings and mortgages included, no interest); owing
+  the bank (or the pot), their cash is gone, their properties go back to the bank unowned, unmortgaged and
+  without buildings, and their cards go to the bottom of their decks. Their other debts are dropped, debts owed
+  to them are owed to the bank, a trade offer to or from them is withdrawn, and if it was their turn the next
+  player's turn begins. A `resign` is a bankruptcy to the bank. The last player in wins, with reason `bankrupt`,
+  or `resigned` if the last player to leave resigned.
 
 A direct chat runs at most one long game (Landlord) and one quick game (all the others) at once: a `game` message is
 inert if an unfinished, non-inert game of the same kind was running when it landed.

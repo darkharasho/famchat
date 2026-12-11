@@ -10,10 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers.dart';
 
 const first = Side.first, second = Side.second;
-const names = ('You', 'Mom');
+const names = ['You', 'Mom'];
 
 LandlordEvent ev(Side a, LandlordEventKind k, {int? space, int? amount, (int, int)? dice, LandlordCard? card, Side? other}) =>
-    LandlordEvent(a, k, space: space, amount: amount, dice: dice, card: card, other: other);
+    LandlordEvent(a.index, k, space: space, amount: amount, dice: dice, card: card, other: other?.index);
 
 void main() {
   test('log lines', () {
@@ -41,9 +41,9 @@ void main() {
 
   test('sinceMyLast', () {
     final es = [ev(first, LandlordEventKind.endTurn), ev(second, LandlordEventKind.jailed), ev(second, LandlordEventKind.endTurn)];
-    expect(sinceMyLast(es, first), es.sublist(1));
-    expect(sinceMyLast(es, second), isEmpty);
-    expect(sinceMyLast(es.sublist(1), first), es.sublist(1));
+    expect(sinceMyLast(es, first.index), es.sublist(1));
+    expect(sinceMyLast(es, second.index), isEmpty);
+    expect(sinceMyLast(es.sublist(1), first.index), es.sublist(1));
   });
 
   group('view', () {
@@ -56,7 +56,7 @@ void main() {
     );
 
     Widget view(LandlordBoard board, {Side? mySide = first, bool interactive = true, bool thumbnail = false, double size = 400, Brightness b = Brightness.light}) => host(
-      LandlordView(board: board, mySide: mySide, onPlay: played.add, interactive: interactive, thumbnail: thumbnail, names: mySide == second ? ('Mom', 'You') : names),
+      LandlordView(board: board, mySeat: mySide?.index, onPlay: played.add, interactive: interactive, thumbnail: thumbnail, names: mySide == second ? const ['Mom', 'You'] : names),
       size: size,
       b: b,
     );
@@ -136,7 +136,7 @@ void main() {
       await tester.pumpWidget(view(before));
       await tester.pumpWidget(view(act(before, 'roll')));
       final m = landlordMotion(before, act(before, 'roll'));
-      final (gain, loss) = (m.money[first]![0].$1, m.money[first]![1].$1);
+      final (gain, loss) = (m.money[first.index]![0].$1, m.money[first.index]![1].$1);
       await tester.pump(Duration(milliseconds: gain - 50));
       expect(find.text('+\$200'), findsNothing, reason: 'not before the token passes Start');
       await tester.pump(const Duration(milliseconds: 300));
@@ -223,7 +223,7 @@ void main() {
       final before = LandlordBoard.custom(rng: rollsSeed([(2, 4)]));
       await tester.pumpWidget(view(before));
       await tester.pumpWidget(view(act(before, 'roll')));
-      final token = find.byKey(const ValueKey('token-first'));
+      final token = find.byKey(const ValueKey('token-0'));
       final dest = tester.getRect(find.byKey(const Key('space-6')));
       await tester.pump(const Duration(milliseconds: 700));
       expect(dest.contains(tester.getCenter(token)), isFalse, reason: 'still on the way');

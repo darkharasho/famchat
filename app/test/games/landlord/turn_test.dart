@@ -98,7 +98,7 @@ void main() {
     expect(b.cash(second), 1502);
     expect(b.events.last.kind, LandlordEventKind.rent);
     expect(b.events.last.amount, 2);
-    expect(b.events.last.other, second);
+    expect(b.events.last.other, second.index);
 
     b = act(at(38, [(1, 2)], owners: {1: second, 3: second}), 'roll');
     expect(b.cash(second), 1504, reason: 'full set doubles');

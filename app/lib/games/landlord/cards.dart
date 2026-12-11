@@ -52,4 +52,14 @@ enum LandlordCard {
   final String text;
 
   bool get jailFree => this == luckJailFree || this == fundJailFree;
+
+  /// [text] as it reads in a game of [players]: with more than two, the
+  /// cards about "the other player" are about each of them.
+  String textFor(int players) => players <= 2
+      ? text
+      : switch (this) {
+          luckPayOther50 => r'You lost a bet: pay each player $50',
+          fundFromOther => r'You helped them move house: collect $10 from each player',
+          _ => text,
+        };
 }

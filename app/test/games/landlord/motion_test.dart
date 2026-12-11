@@ -14,8 +14,8 @@ void main() {
   test('passing Start then paying tax shows both, in turn', () {
     final before = at(36, [(3, 5)]);
     final m = landlordMotion(before, act(before, 'roll'));
-    expect(m.stops[first], [(4, false)]);
-    final money = m.money[first]!;
+    expect(m.stops[first.index], [(4, false)]);
+    final money = m.money[first.index]!;
     expect([for (final c in money) c.$2], [200, -200]);
     expect(money[1].$1 - money[0].$1, greaterThanOrEqualTo(1000));
     expect(money[0].$1, lessThan(m.arrivalMs), reason: 'salary as it passes Start');
@@ -26,14 +26,14 @@ void main() {
     final before = at(0, [(2, 4)], owners: {6: second});
     final m = landlordMotion(before, act(before, 'roll'));
     final rent = before.rentFor(6, diceTotal: 6);
-    expect(m.money[first], [(m.arrivalMs, -rent)]);
-    expect(m.money[second], [(m.arrivalMs, rent)]);
+    expect(m.money[first.index], [(m.arrivalMs, -rent)]);
+    expect(m.money[second.index], [(m.arrivalMs, rent)]);
   });
 
   test('Go to Jail: walks onto it, then jumps to jail', () {
     final before = at(25, [(2, 3)]);
     final m = landlordMotion(before, act(before, 'roll'));
-    expect(m.stops[first], [(30, false), (10, true)]);
+    expect(m.stops[first.index], [(30, false), (10, true)]);
   });
 
   test('a card to Start: walks to the card, then round to Start', () {
@@ -49,10 +49,10 @@ void main() {
     final now = act(before, 'roll');
     expect(now.position(first), 0);
     final m = landlordMotion(before, now);
-    expect(m.stops[first], [(7, false), (0, false)]);
+    expect(m.stops[first.index], [(7, false), (0, false)]);
     expect(m.cardMs, greaterThan(0));
-    expect(m.money[first]!.single.$2, 200);
-    expect(m.money[first]!.single.$1, greaterThan(m.cardMs));
+    expect(m.money[first.index]!.single.$2, 200);
+    expect(m.money[first.index]!.single.$1, greaterThan(m.cardMs));
   });
 
   test('a move without a roll changes money at once', () {
@@ -60,6 +60,6 @@ void main() {
     final now = act(before, 'mortgage', {'space': 1});
     final m = landlordMotion(before, now);
     expect(m.stops, isEmpty);
-    expect(m.money[first], [(0, 30)]);
+    expect(m.money[first.index], [(0, 30)]);
   });
 }
