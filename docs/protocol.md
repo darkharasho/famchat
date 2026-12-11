@@ -260,6 +260,13 @@ Move fields of `play`:
   `21 + row * 5 + col`. An already drawn line is illegal. The first player moves first; completing one or two boxes
   claims them for the mover, who moves again (the next `play` comes from the same player), otherwise the turn
   passes. The game ends when all 40 lines are drawn: most boxes wins (reason `boxes`), 8-8 draws. No draw offers.
+  With three or more players the board is 5x5 boxes (6x6 dots) by the same scheme with size 5: `{"line": 0..59}`,
+  horizontal lines `0..29` = `row * 5 + col` (dot rows 0-5, cols 0-4), vertical lines `30..59` = `30 + row * 6 +
+  col` (box rows 0-4, dot cols 0-5); box `row * 5 + col` is bounded by `row * 5 + col`, `(row + 1) * 5 + col`,
+  `30 + row * 6 + col` and `31 + row * 6 + col`. Closing a box still gives another turn; otherwise the turn passes
+  to the next seat that is not out. A player who resigns is skipped from then on and keeps their boxes but can't
+  win. The game ends when all 60 lines are drawn: most boxes among players still in wins, and equal tops all win
+  (reason `boxes`). No new move fields.
 - Go Fish: `{"rank": 1..13}`. Cards are `0..51`: rank = `card ~/ 4 + 1` (1 ace … 11 jack, 12 queen, 13 king), suit
   = `card % 4` (♠ ♥ ♦ ♣). The deck `0..51` is shuffled with the seed; 7 cards each are dealt alternately from the
   top (index 0), starting with the first player, and the rest is the stock, drawn from the top. The mover must hold

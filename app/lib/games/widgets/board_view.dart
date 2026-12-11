@@ -112,12 +112,12 @@ class _BoardViewState extends State<BoardView> {
       ),
       DotsAndBoxesBoard() => DotsAndBoxesView(
         board: b,
-        mySide: mySide,
+        mySeat: widget.mySeat,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        initials: pair(widget.initials),
-        names: names,
+        initials: widget.initials,
+        names: widget.names,
       ),
       GoFishBoard() => GoFishView(
         board: b,
