@@ -12,7 +12,7 @@ const _lines = [
 ];
 
 /// Tic-tac-toe. First is X and moves first. Move: `{"cell": 0..8}`.
-class TicTacToeBoard implements Board {
+class TicTacToeBoard with TwoSided implements Board {
   TicTacToeBoard._(List<Side?> cells)
     : _cells = List.unmodifiable(cells),
       winningLine = _findLine(cells);

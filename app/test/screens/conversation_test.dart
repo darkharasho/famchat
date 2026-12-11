@@ -367,7 +367,7 @@ void main() {
       expect(find.byType(GameCard), findsOneWidget);
     });
 
-    chatTestWidgets('Game entry is absent in groups', (tester) async {
+    chatTestWidgets('in groups, Game offers only the games everyone can play', (tester) async {
       final carol = await backend.addUser('Carol');
       setWindow(tester, const Size(400, 800));
       await pumpChatApp(tester, alice);
@@ -377,8 +377,13 @@ void main() {
       await tester.tap(find.byTooltip('Attach'));
       await settle(tester);
       expect(find.text('Photos and videos'), findsOneWidget);
-      expect(find.text('Game'), findsNothing);
-      expect(find.byKey(const Key('start-game')), findsNothing);
+      await tester.tap(find.text('Game'));
+      await settle(tester);
+      expect(find.text('Go Fish'), findsOneWidget);
+      expect(find.text('Dots and Boxes'), findsOneWidget);
+      expect(find.text('Landlord'), findsOneWidget);
+      expect(find.text('Tic-tac-toe'), findsNothing);
+      expect(find.text('Chess'), findsNothing);
     });
 
     chatTestWidgets('picking a game starts it, me first, and opens the board', (tester) async {
@@ -525,7 +530,7 @@ void main() {
       }
     });
 
-    chatTestWidgets('on desktop, the + menu has Poll but no Game in groups', (tester) async {
+    chatTestWidgets('on desktop, the + menu has Poll and Game in groups', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       try {
         final carol = await backend.addUser('Carol');
@@ -538,7 +543,7 @@ void main() {
         await settle(tester);
         expect(find.text('Photos and videos'), findsOneWidget);
         expect(find.text('Poll'), findsOneWidget);
-        expect(find.text('Game'), findsNothing);
+        expect(find.text('Game'), findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

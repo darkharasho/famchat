@@ -12,8 +12,7 @@ class GameState {
   const GameState({
     required this.id,
     required this.type,
-    required this.firstUserId,
-    required this.secondUserId,
+    required this.players,
     required this.board,
     required this.ply,
     required this.outcome,
@@ -27,8 +26,14 @@ class GameState {
   /// The game message's id.
   final String id;
   final GameType type;
-  final String firstUserId, secondUserId;
+
+  /// Everyone at the table in seat order: seat 0 moves first. Two in a direct
+  /// chat; in a group chat, everyone in the group when the game started.
+  final List<String> players;
   final Board board;
+
+  String get firstUserId => players[0];
+  String get secondUserId => players[1];
 
   /// The ply the next play must carry.
   final int ply;
@@ -39,7 +44,8 @@ class GameState {
   /// The player with a pending draw offer.
   final String? drawOfferedBy;
 
-  /// Never started: another game was running, or the chat isn't two people.
+  /// Never started: another game was running, the chat isn't two people (in
+  /// a direct chat), or the game can't seat a group (in a group chat).
   final bool inert;
   final int? startedSeq;
 
@@ -56,26 +62,66 @@ class GameState {
   bool get over => outcome != null;
 
   /// Null when over, inert or [outOfSync].
-  String? get toMoveUserId => over || inert || outOfSync ? null : _userOf(board.toMove);
+  String? get toMoveUserId => over || inert || outOfSync ? null : players[board.seat];
 
-  Side? sideOf(String userId) => userId == firstUserId
-      ? Side.first
-      : userId == secondUserId
-      ? Side.second
-      : null;
-
-  /// Null for a draw or an unfinished game.
-  String? get winnerUserId {
-    final w = outcome?.winner;
-    return w == null ? null : _userOf(w);
+  /// [userId]'s seat, or null if they aren't playing.
+  int? seatOf(String userId) {
+    final i = players.indexOf(userId);
+    return i < 0 ? null : i;
   }
 
-  String _userOf(Side s) => s == Side.first ? firstUserId : secondUserId;
+  /// [userId]'s side in a two-player game; null if they aren't playing or the
+  /// game has more than two players.
+  Side? sideOf(String userId) {
+    if (players.length != 2) return null;
+    final i = seatOf(userId);
+    return i == null ? null : Side.values[i];
+  }
+
+  /// Whether the game has more than two players.
+  bool get multi => players.length > 2;
+
+  /// Everyone playing but [userId] (all players for a spectator).
+  List<String> othersOf(String? userId) => [
+    for (final p in players)
+      if (p != userId) p,
+  ];
+
+  /// The one winner; null for a draw, a tie or an unfinished game.
+  String? get winnerUserId {
+    final w = winnerUserIds;
+    return w.length == 1 ? w.first : null;
+  }
+
+  /// The winners: one, several for a tie, none for a draw or an unfinished
+  /// game.
+  List<String> get winnerUserIds => [
+    for (final s in outcome?.winners ?? const <int>[])
+      if (s >= 0 && s < players.length) players[s],
+  ];
 }
+
+/// The seats of game [body] in a chat with [memberIds]: in a direct chat
+/// `first` and the other member; in a group chat [GameBody.players]. Null when
+/// the game can't be seated, which makes it inert.
+List<String>? _seats(GameBody body, List<String> memberIds, bool direct) {
+  if (direct) {
+    final second = memberIds.where((m) => m != body.first).firstOrNull;
+    if (memberIds.length != 2 || !memberIds.contains(body.first) || second == null) return null;
+    return [body.first, second];
+  }
+  if (!body.game.group || !body.validPlayers) return null;
+  return body.players;
+}
+
+/// [players] if seated, else two placeholder seats for an inert game.
+List<String> _orPlaceholder(List<String>? players, GameBody body, List<String> memberIds) =>
+    players ?? [body.first, memberIds.where((m) => m != body.first).firstOrNull ?? ''];
 
 /// [rows] as `watchMessages` orders them (seq ascending, pending last).
 /// [memberIds] the chat's members. Games come out in the order of their rows.
-/// Games only run in direct chats: when [direct] is false every game is inert.
+/// In a direct chat a game seats its two members; in a group chat ([direct]
+/// false) only a [GameType.group] game with valid `players` runs.
 List<GameState> deriveGames(
   List<MessageRow> rows,
   List<String> memberIds, {
@@ -110,15 +156,12 @@ List<GameState> _walk(
     if (r.kind == 'game') {
       final body = _decode(r);
       if (body is! GameBody || byId.containsKey(r.id)) continue;
-      final second = memberIds.where((m) => m != body.first).firstOrNull;
+      final seats = _seats(body, memberIds, direct);
       final inert =
-          !direct ||
-          memberIds.length != 2 ||
-          !memberIds.contains(body.first) ||
-          second == null ||
+          seats == null ||
           (body.game.seeded && body.seed == null) ||
           games.any((g) => !g.inert && g.outcome == null && g.type.long == body.game.long);
-      final g = _Game(r.id, body.game, body.first, second ?? '', inert, r.seq, body.seed, body.optionalJumps, body.wholeDeck, body.twosBeatAces);
+      final g = _Game(r.id, body.game, _orPlaceholder(seats, body, memberIds), inert, r.seq, body.seed, body.optionalJumps, body.wholeDeck, body.twosBeatAces);
       games.add(g);
       byId[r.id] = g;
     } else if (r.kind == 'move') {
@@ -179,15 +222,11 @@ class GameCache {
     }
     final done = <(_Slot, _Entry)>[];
     for (final s in slots) {
-      final first = s.body.first;
-      final second = memberIds.where((m) => m != first).firstOrNull;
+      final seats = _seats(s.body, memberIds, direct);
       // As in [deriveGames]: inert if another game was running when this
       // game's row came, i.e. not inert and not ended by a move before it.
       final inert =
-          !direct ||
-          memberIds.length != 2 ||
-          !memberIds.contains(first) ||
-          second == null ||
+          seats == null ||
           (s.body.game.seeded && s.body.seed == null) ||
           done.any(
             (d) =>
@@ -195,7 +234,7 @@ class GameCache {
                 d.$2.game.type.long == s.body.game.long &&
                 !_endedBefore(d, s.pos),
           );
-      done.add((s, _entryFor(s, second ?? '', inert)));
+      done.add((s, _entryFor(s, _orPlaceholder(seats, s.body, memberIds), inert)));
     }
     _entries
       ..clear()
@@ -209,12 +248,15 @@ class GameCache {
     return _last = out;
   }
 
+  static bool _same(List<String> a, List<String> b) =>
+      a.length == b.length && Iterable.generate(a.length).every((i) => a[i] == b[i]);
+
   static bool _endedBefore((_Slot, _Entry) d, int pos) {
     final end = d.$2.end;
     return end != null && d.$1.moves[end].$3 < pos;
   }
 
-  _Entry _entryFor(_Slot s, String second, bool inert) {
+  _Entry _entryFor(_Slot s, List<String> players, bool inert) {
     final r = s.row;
     final moves = [
       for (final m in s.moves) (m.$1.id, m.$1.senderUserId, m.$1.body),
@@ -226,7 +268,7 @@ class GameCache {
     if (old != null &&
         old.body == r.body &&
         old.game.type == s.body.game &&
-        old.game.second == second &&
+        _same(old.game.players, players) &&
         old.game.inert == inert &&
         old.moves.length <= moves.length &&
         Iterable.generate(old.moves.length)
@@ -238,7 +280,7 @@ class GameCache {
       end = old.end;
       from = old.moves.length;
     } else {
-      g = _Game(r.id, s.body.game, s.body.first, second, inert, r.seq, s.body.seed, s.body.optionalJumps, s.body.wholeDeck, s.body.twosBeatAces);
+      g = _Game(r.id, s.body.game, players, inert, r.seq, s.body.seed, s.body.optionalJumps, s.body.wholeDeck, s.body.twosBeatAces);
     }
     for (var i = from; i < moves.length; i++) {
       applied++;
@@ -308,19 +350,20 @@ class _Game {
   _Game(
     this.id,
     this.type,
-    this.first,
-    this.second,
+    this.players,
     this.inert,
     this.startedSeq,
     int? seed, [
     bool optionalJumps = false,
     bool wholeDeck = false,
     bool twosBeatAces = false,
-  ]) : board = initialBoard(type, seed, optionalJumps, wholeDeck, twosBeatAces);
+  ]) : board = initialBoard(type, seed, optionalJumps, wholeDeck, twosBeatAces, players.length);
 
   final String id;
   final GameType type;
-  final String first, second;
+
+  /// In seat order.
+  final List<String> players;
   final bool inert;
   int? startedSeq;
   Board board;
@@ -339,23 +382,20 @@ class _Game {
 
   void apply(String sender, MoveBody m) {
     if (inert || outcome != null || m.game != type) return;
-    final Side side;
-    if (sender == first) {
-      side = Side.first;
-    } else if (sender == second) {
-      side = Side.second;
-    } else {
-      return;
-    }
+    final seat = players.indexOf(sender);
+    if (seat < 0) return;
+    final b = board;
+    // A player out of a game of three or more (resigned or bankrupt) can't act.
+    if (b is SeatedBoard && b.isOut(seat)) return;
+    final multi = players.length > 2;
     if (m.rules case final r?) {
       _rules[sender] = r;
       if (r > type.rules) newerRules = true;
     }
     if (m.ply != ply) return;
-    final other = side == Side.first ? second : first;
     switch (m.action['type']) {
       case 'play':
-        if (board.toMove != side) return;
+        if (board.seat != seat) return;
         final next = board.play({...m.action}..remove('type'));
         // Both devices had this position at this ply, so a refused play
         // means the sender's device has different rules.
@@ -370,21 +410,27 @@ class _Game {
         if (drawOfferedBy != sender) drawOfferedBy = null;
         outcome = next.outcome;
       case 'resign':
-        outcome = Outcome(side.other, 'resigned');
+        if (multi && b is SeatedBoard) {
+          // The others play on; the last one in wins.
+          board = b.resign(seat);
+          outcome = board.outcome;
+        } else {
+          outcome = Outcome(Side.values[seat].other, 'resigned');
+        }
+      // Draws are for two players.
       case 'draw_offer':
-        if (board.drawOffers && drawOfferedBy == null) drawOfferedBy = sender;
+        if (!multi && board.drawOffers && drawOfferedBy == null) drawOfferedBy = sender;
       case 'draw_accept':
-        if (drawOfferedBy == other) outcome = const Outcome(null, 'agreed');
+        if (!multi && drawOfferedBy != null && drawOfferedBy != sender) outcome = const Outcome(null, 'agreed');
       case 'draw_decline':
-        if (drawOfferedBy == other) drawOfferedBy = null;
+        if (!multi && drawOfferedBy != null && drawOfferedBy != sender) drawOfferedBy = null;
     }
   }
 
   GameState freeze() => GameState(
     id: id,
     type: type,
-    firstUserId: first,
-    secondUserId: second,
+    players: players,
     board: board,
     ply: ply,
     outcome: outcome,
@@ -392,6 +438,6 @@ class _Game {
     inert: inert,
     startedSeq: startedSeq,
     outOfSync: newerRules || refused,
-    behindUserId: [first, second].where((u) => (_rules[u] ?? type.rules) < type.rules).firstOrNull,
+    behindUserId: players.where((u) => (_rules[u] ?? type.rules) < type.rules).firstOrNull,
   );
 }

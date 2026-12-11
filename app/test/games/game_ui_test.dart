@@ -170,7 +170,7 @@ void main() {
       ),
     );
     expect(board.enabled, isTrue);
-    expect(board.mySide, Side.first);
+    expect(board.mySeat, 0);
   });
 
   chatTestWidgets("the card names the other player's turn and the winner", (

@@ -4,8 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../../landlord/landlord.dart';
-import '../../rules.dart';
-import '../dots_and_boxes_view.dart';
+import '../board_parts.dart';
 import 'landlord_log.dart';
 import 'space_sheet.dart';
 import 'trade_sheet.dart';
@@ -75,8 +74,9 @@ ThemeData _feltTheme(ThemeData base) {
   );
 }
 
-/// A player's token colour (red for the first player, blue for the second).
-Color landlordTokenColor(BuildContext context, Side s) => DotsAndBoxesView.sideColor(context, s);
+/// Seat [seat]'s token colour: red for the first player, blue for the
+/// second, then green, amber, purple and teal ([seatColor]).
+Color landlordTokenColor(BuildContext context, int seat) => seatColor(context, seat);
 
 /// The board's ring of spaces in pixels. Start is bottom right; play runs
 /// clockwise (left along the bottom).
@@ -146,17 +146,25 @@ AxisDirection _inward(int i) {
   return AxisDirection.left;
 }
 
-/// The (first, second) display names with "You" for the viewer.
-String _name((String, String) names, Side s) => s == Side.first ? names.$1 : names.$2;
+/// Seat [s]'s display name in [names] (seat order, "You" for the viewer).
+String _name(List<String> names, int s) => s < names.length ? names[s] : 'Player ${s + 1}';
 
 /// A one-line summary of offer [o] seen by [viewer]: "You get Acorn Lane +
-/// $50 · You give Cedar Street".
-String offerSummary(LandlordOffer o, Side viewer, (String, String) names) {
+/// $50 · You give Cedar Street", or for someone else's trade "Mom gives
+/// Acorn Lane · Sam gives $50".
+String offerSummary(LandlordOffer o, int viewer, List<String> names) {
   String part(int cash, List<int> spaces, int cards) => [
     for (final s in spaces) landlordSpaces[s].name,
     if (cash > 0) money(cash),
     if (cards > 0) cards == 1 ? 'a jail-free card' : '$cards jail-free cards',
   ].join(' + ');
+  if (viewer != o.from && viewer != o.to) {
+    final gives = part(o.giveCash, o.giveSpaces, o.giveCards), gets = part(o.getCash, o.getSpaces, o.getCards);
+    return [
+      if (gives.isNotEmpty) '${_name(names, o.from)} gives $gives',
+      if (gets.isNotEmpty) '${_name(names, o.to)} gives $gets',
+    ].join(' · ');
+  }
   final mine = viewer == o.from;
   final gets = mine ? part(o.getCash, o.getSpaces, o.getCards) : part(o.giveCash, o.giveSpaces, o.giveCards);
   final gives = mine ? part(o.giveCash, o.giveSpaces, o.giveCards) : part(o.getCash, o.getSpaces, o.getCards);
@@ -165,10 +173,15 @@ String offerSummary(LandlordOffer o, Side viewer, (String, String) names) {
 
 /// What is going on, for [viewer]: "Your turn", "Mom is deciding", "You owe
 /// Mom $200 — sell or mortgage".
-String landlordStatus(LandlordBoard b, Side viewer, (String, String) names) {
+String landlordStatus(LandlordBoard b, int viewer, List<String> names) {
   final o = b.outcome;
-  if (o != null) return o.winner == viewer ? 'You won' : '${_name(names, o.winner ?? viewer.other)} won';
-  final who = b.toMove;
+  if (o != null) {
+    final w = o.winners;
+    if (w.contains(viewer)) return 'You won';
+    if (w.isEmpty) return b.players == 2 ? '${_name(names, 1 - viewer)} won' : 'Nobody won';
+    return '${w.map((s) => _name(names, s)).join(' and ')} won';
+  }
+  final who = b.seat;
   final me = who == viewer;
   final n = _name(names, who);
   switch (b.phase) {
@@ -177,22 +190,25 @@ String landlordStatus(LandlordBoard b, Side viewer, (String, String) names) {
       final to = d.creditor == null ? 'the bank' : (d.creditor == viewer ? 'you' : _name(names, d.creditor!));
       return me ? 'You owe $to ${money(d.amount)} — sell or mortgage' : '$n owes $to ${money(d.amount)}';
     case LandlordPhase.trade:
-      return me ? '${_name(names, who.other)} offers a trade' : '$n is considering your offer';
+      final from = b.trade!.from;
+      if (me) return '${_name(names, from)} offers a trade';
+      return from == viewer ? '$n is considering your offer' : "$n is considering ${_name(names, from)}'s offer";
     case LandlordPhase.buy:
-      return me ? 'Buy ${landlordSpaces[b.position(who)].name}?' : '$n is deciding';
+      return me ? 'Buy ${landlordSpaces[b.positionOf(who)].name}?' : '$n is deciding';
     case LandlordPhase.roll || LandlordPhase.end:
       return me ? 'Your turn' : "$n's turn";
   }
 }
 
-/// Landlord: a square ring of 40 spaces with the dice, both balances, what's
+/// Landlord: a ring of 40 spaces with the dice, every balance, what's
 /// happening and my actions in the middle. Tap a space for its card; Log,
-/// Properties and Trade open sheets. Upcoming cards are never shown.
+/// Properties and Trade open sheets. Upcoming cards are never shown. Up to
+/// six players, each in their seat colour; players who are out are faded.
 class LandlordView extends StatefulWidget {
   const LandlordView({
     super.key,
     required this.board,
-    required this.mySide,
+    required this.mySeat,
     required this.onPlay,
     required this.interactive,
     required this.thumbnail,
@@ -200,16 +216,32 @@ class LandlordView extends StatefulWidget {
   });
 
   final LandlordBoard board;
-  final Side? mySide;
+
+  /// My seat, or null for a spectator (who sees it as the first player).
+  final int? mySeat;
   final void Function(Map<String, Object?> move) onPlay;
   final bool interactive, thumbnail;
 
-  /// (first, second) players' display names, or null.
-  final (String, String)? names;
+  /// The players' display names in seat order ("You" for the viewer), or null.
+  final List<String>? names;
 
-  (String, String) get _names => names ?? ((mySide ?? Side.first) == Side.first ? ('You', 'Opponent') : ('Opponent', 'You'));
+  List<String> get _names {
+    final n = names;
+    if (n != null && n.length >= board.players) return n;
+    final me = mySeat ?? 0;
+    return [
+      for (var i = 0; i < board.players; i++)
+        i == me
+            ? 'You'
+            : board.players == 2
+            ? 'Opponent'
+            : 'Player ${i + 1}',
+    ];
+  }
 
-  bool get _canAct => interactive && mySide != null && board.outcome == null && board.toMove == mySide;
+  int get _me => mySeat ?? 0;
+
+  bool get _canAct => interactive && mySeat != null && board.outcome == null && board.seat == mySeat;
 
   bool _legal(Map<String, Object?> m) => _canAct && board.play(m) != null;
 
@@ -249,25 +281,43 @@ class _LandlordViewState extends State<LandlordView> {
   @override
   Widget build(BuildContext context) {
     final w = widget;
-    final board = w.board, mySide = w.mySide, thumbnail = w.thumbnail;
+    final board = w.board, thumbnail = w.thumbnail;
     final theme = Theme.of(context);
-    final me = mySide ?? Side.first;
+    final me = w._me;
     final names = w._names;
-    final acting = board.outcome == null ? board.toMove : null;
-    final balances = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _Plate(name: _name(names, me), cash: board.cash(me), side: me, active: acting == me, changes: _motion.money[me] ?? const []),
-        const SizedBox(width: 8),
-        _Plate(
-          name: _name(names, me.other),
-          cash: board.cash(me.other),
-          side: me.other,
-          active: acting == me.other,
-          changes: _motion.money[me.other] ?? const [],
-        ),
-      ],
+    final acting = board.outcome == null ? board.seat : null;
+    final n = board.players;
+    // Me first, then the others in turn order.
+    final order = [for (var k = 0; k < n; k++) (me + k) % n];
+    Widget plate(int p, {bool compact = false}) => _Plate(
+      key: ValueKey('plate-$p'),
+      name: _name(names, p),
+      cash: board.cashOf(p),
+      seat: p,
+      active: acting == p,
+      out: board.isOut(p),
+      compact: compact,
+      changes: _motion.money[p] ?? const [],
     );
+    // Two players side by side; more as compact plates, up to three a row.
+    final perRow = n <= 3 ? n : (n == 4 ? 2 : 3);
+    final Widget balances = n == 2
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [plate(order[0]), const SizedBox(width: 8), plate(order[1])],
+          )
+        : SizedBox(
+            width: 210,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in order)
+                  SizedBox(width: (210 - (perRow - 1) * 6) / perRow, child: plate(p, compact: true)),
+              ],
+            ),
+          );
     if (thumbnail) {
       return Center(
         child: FittedBox(
@@ -339,20 +389,22 @@ class _LandlordViewState extends State<LandlordView> {
                     ),
                   ),
                 ),
-                // Tokens ride above everything; the one whose turn it is on top.
-                for (final p in [board.turn.other, board.turn])
+                // Tokens ride above everything; the one whose turn it is on
+                // top. Players who are out leave the board.
+                for (var k = 1; k <= n; k++)
+                  if ((board.turnSeat + k) % n case final p when !board.isOut(p))
                   Theme(
                     data: paper,
                     child: _Walker(
-                      key: ValueKey('token-${p.name}'),
-                      side: p,
-                      target: board.position(p),
+                      key: ValueKey('token-$p'),
+                      seat: p,
+                      target: board.positionOf(p),
                       size: _tokenSize(u),
                       legs: _motion.legs[p] ?? const [],
                       centreOf: (i) {
                         final here = [
-                          for (final q in Side.values)
-                            if (board.position(q) == i) q,
+                          for (final q in board.activeSeats)
+                            if (board.positionOf(q) == i) q,
                         ];
                         final k = here.indexOf(p);
                         return _tokenCentre(i, k < 0 ? 0 : k, k < 0 ? 1 : here.length, ring);
@@ -389,11 +441,11 @@ class _Centre extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final b = view.board;
-    final me = view.mySide ?? Side.first;
+    final me = view._me;
     final names = view._names;
     final dice = b.dice;
     // What happened since my last move: a count on the Log button, not lines here.
-    final away = view.mySide == null ? 0 : sinceMyLast(b.events, me).length;
+    final away = view.mySeat == null ? 0 : sinceMyLast(b.events, me).length;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -405,7 +457,7 @@ class _Centre extends StatelessWidget {
           _Dealt(
             key: ObjectKey(draw),
             delay: motion.card,
-            child: _CardFace(card: draw.card!),
+            child: _CardFace(card: draw.card!, players: b.players),
           ),
           const SizedBox(height: 10),
         ],
@@ -413,7 +465,7 @@ class _Centre extends StatelessWidget {
           _Dealt(
             key: ObjectKey(_lastRoll(b)),
             delay: motion.arrival,
-            child: _Deed(index: b.position(b.turn)),
+            child: _Deed(index: b.positionOf(b.turnSeat)),
           ),
           const SizedBox(height: 10),
         ],
@@ -464,12 +516,12 @@ class _Centre extends StatelessWidget {
               onPressed: () => showPropertiesSheet(host, b, me, names, view._legal, view.onPlay, canAct: view._canAct),
               icon: const Icon(Icons.home_work_outlined),
             ),
-            if (view.mySide != null) ...[
+            if (view.mySeat != null) ...[
               const SizedBox(width: 12),
               IconButton(
                 key: const Key('open-trade'),
                 tooltip: 'Trade',
-                onPressed: view._canAct && b.turn == me && (b.phase == LandlordPhase.roll || b.phase == LandlordPhase.end)
+                onPressed: view._canAct && b.turnSeat == me && (b.phase == LandlordPhase.roll || b.phase == LandlordPhase.end)
                     ? () => showTradeSheet(host, b, me, names, view.onPlay)
                     : null,
                 icon: const Icon(Icons.swap_horiz),
@@ -501,7 +553,7 @@ class _Centre extends StatelessWidget {
         add('use_card', 'Use card', {'a': 'use_card'}, primary: false);
         add('roll', 'Roll', {'a': 'roll'});
       case LandlordPhase.buy:
-        final price = landlordSpaces[b.position(b.turn)].price;
+        final price = landlordSpaces[b.positionOf(b.turnSeat)].price;
         add('buy', 'Buy for ${money(price)}', {'a': 'buy'});
         add('decline', "Don't buy", {'a': 'decline'}, primary: false);
       case LandlordPhase.trade:
@@ -513,7 +565,7 @@ class _Centre extends StatelessWidget {
         out.add(
           FilledButton(
             key: const Key('act-raise'),
-            onPressed: () => showPropertiesSheet(host, b, view.mySide ?? Side.first, view._names, view._legal, view.onPlay, canAct: view._canAct),
+            onPressed: () => showPropertiesSheet(host, b, view._me, view._names, view._legal, view.onPlay, canAct: view._canAct),
             child: const Text('Raise cash'),
           ),
         );
@@ -524,12 +576,23 @@ class _Centre extends StatelessWidget {
 
   Future<void> _confirmBankrupt(BuildContext context) async {
     final names = view._names;
-    final other = _name(names, (view.mySide ?? Side.first).other);
+    final b = view.board;
+    final me = view._me;
+    final others = [for (final s in b.activeSeats) if (s != me) s];
+    final creditor = b.debts.isEmpty ? null : b.debts.first.creditor;
+    final String what;
+    if (others.length == 1) {
+      what = '${_name(names, others.single)} wins the game.';
+    } else if (creditor == null) {
+      what = "Your properties go back to the bank and you're out of the game.";
+    } else {
+      what = "${_name(names, creditor)} gets your properties and cash, and you're out of the game.";
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Declare bankruptcy?'),
-        content: Text('$other wins the game.'),
+        content: Text(what),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Declare')),
@@ -602,7 +665,7 @@ class _SpaceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = landlordSpaces[index];
-    final owner = board.owner(index);
+    final owner = board.ownerOf(index);
     final level = board.level(index);
     final band = s.group != null && s.group!.buildable ? s.group!.color : null;
     final dir = _inward(index);
@@ -632,8 +695,8 @@ class _SpaceTile extends StatelessWidget {
       SpaceKind.property => null,
     };
     final tokens = [
-      for (final p in Side.values)
-        if (board.position(p) == index) p,
+      for (final p in board.activeSeats)
+        if (board.positionOf(p) == index) p,
     ];
     // The outer edge, where the owner's bar sits.
     final outer = _outerOf(dir);
@@ -787,31 +850,89 @@ class _Buildings extends StatelessWidget {
 }
 
 /// A player's name and cash. [active] (whoever must act) is outlined in
-/// their token colour.
+/// their token colour; a player who is [out] is faded. [compact] plates
+/// (three to six players) are smaller and fill the width they're given.
 class _Plate extends StatelessWidget {
-  const _Plate({required this.name, required this.cash, required this.side, required this.active, required this.changes});
+  const _Plate({
+    super.key,
+    required this.name,
+    required this.cash,
+    required this.seat,
+    required this.active,
+    required this.changes,
+    this.out = false,
+    this.compact = false,
+  });
 
   final String name;
   final int cash;
 
   /// This move's changes to the balance and when each shows.
   final List<(Duration, int)> changes;
-  final Side side;
-  final bool active;
+  final int seat;
+  final bool active, out, compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final c = landlordTokenColor(context, side);
+    final c = landlordTokenColor(context, seat);
+    final plate = compact ? _compact(theme, c) : _full(theme, c);
+    return out ? Opacity(opacity: 0.4, child: plate) : plate;
+  }
+
+  BoxDecoration _box(ThemeData theme, Color c, double radius) => BoxDecoration(
+    color: active ? Color.alphaBlend(c.withValues(alpha: 0.14), theme.colorScheme.surfaceContainerHigh) : theme.colorScheme.surfaceContainer,
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(color: active ? c : theme.colorScheme.outlineVariant, width: active ? 2 : 1),
+  );
+
+  Widget _compact(ThemeData theme, Color c) => AnimatedContainer(
+    duration: const Duration(milliseconds: 200),
+    padding: const EdgeInsets.fromLTRB(6, 4, 6, 5),
+    decoration: _box(theme, c, 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: out
+              ? Text('Out', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))
+              : _Cash(
+                  cash: cash,
+                  changes: changes,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _full(ThemeData theme, Color c) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       width: 100,
       padding: const EdgeInsets.fromLTRB(9, 6, 9, 7),
-      decoration: BoxDecoration(
-        color: active ? Color.alphaBlend(c.withValues(alpha: 0.14), theme.colorScheme.surfaceContainerHigh) : theme.colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: active ? c : theme.colorScheme.outlineVariant, width: active ? 2 : 1),
-      ),
+      decoration: _box(theme, c, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -969,7 +1090,7 @@ class _Deed extends StatelessWidget {
 /// changes (ms after the change, amount), when a drawn card is dealt and when
 /// the tokens have all arrived.
 @visibleForTesting
-({Map<Side, List<(int, bool)>> stops, Map<Side, List<(int, int)>> money, int cardMs, int arrivalMs}) landlordMotion(LandlordBoard before, LandlordBoard now) {
+({Map<int, List<(int, bool)>> stops, Map<int, List<(int, int)>> money, int cardMs, int arrivalMs}) landlordMotion(LandlordBoard before, LandlordBoard now) {
   final m = _plan(before, now);
   return (
     stops: {

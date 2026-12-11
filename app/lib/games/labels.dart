@@ -50,7 +50,10 @@ Future<String?> gamePushLabel(ChatDb db, String chatId, MessageRow m) async {
     case 'draw_decline':
       return 'Declined a draw in $title';
     case 'poke':
-      return '👉 Poked you · your turn in $title';
+      // A poke in a game of three or more says who; it may not be me.
+      return p.action['who'] is String
+          ? '👉 Poked in $title'
+          : '👉 Poked you · your turn in $title';
     case 'play':
       break;
     default:
@@ -76,6 +79,10 @@ Future<String?> gamePushLabel(ChatDb db, String chatId, MessageRow m) async {
     return '♟ Moved in $title';
   }
   final outcome = after.outcome;
+  // With more than two players the next one may not be the reader.
+  if (after.multi) {
+    return outcome == null ? '♟ Moved in $title' : '🏁 $title is over';
+  }
   // An extra turn (a box closed, or the opponent passed): still the sender's.
   if (outcome == null && after.toMoveUserId == m.senderUserId) {
     return '♟ Moved in $title';
@@ -148,10 +155,12 @@ Map<String, GameEvent> gameEventsOf(
         if (!after.over) {
           text = '♟ ${nameOf(m.senderUserId)} moved in $title';
         } else {
-          final winner = after.winnerUserId;
-          text = winner == null
+          final winners = after.winnerUserIds;
+          text = winners.isEmpty
               ? '🤝 Draw in $title'
-              : '🏆 ${nameOf(winner)} won $title';
+              : winners.length > 1
+              ? '🤝 ${winners.map(nameOf).join(' and ')} tied in $title'
+              : '🏆 ${nameOf(winners.single)} won $title';
         }
         e = (gameId: p.target, text: text, suffix: null, poke: false);
         playIds.add(m.id);
@@ -159,7 +168,12 @@ Map<String, GameEvent> gameEventsOf(
         final g = byGame[p.target];
         if (g == null) break;
         final sender = m.senderUserId;
-        final other = sender == g.firstUserId ? g.secondUserId : g.firstUserId;
+        final who = p.action['who'];
+        final other = who is String
+            ? who
+            : sender == g.firstUserId
+            ? g.secondUserId
+            : g.firstUserId;
         final text = sender == me
             ? '👉 You poked ${nameOf(other)} · $title'
             : other == me

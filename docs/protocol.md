@@ -187,6 +187,16 @@ Direct chats can hold games: tic-tac-toe (`tictactoe`), checkers (`checkers`), c
 ```
 
 The game's id is the `game` message's id; `first` is who moves first (X, dark, white), the other moves second.
+
+Group chats can play the games for more than two: Go Fish, Dots and Boxes and Landlord (up to 6 players each). Their
+`game` message lists everyone at the table in seat order, `first` first:
+`{"kind":"game", "game":"gofish", "first":"<userId>", "players":["<userId>", ...], "seed":...}`. The client that
+starts one seats everyone in the group, starter first; a rematch moves everyone up a seat (the old second goes
+first). `players` must be 2 to 6 distinct non-empty ids headed by `first`, else the game is inert, and so is any
+other game started in a group (direct chats ignore `players`). Seat 0 is `first`, and turns pass up the seats. With
+three or more players: a `resign` takes that player out and the others play on (the last one in wins, reason
+`resigned`); draw offers are ignored; a player who is out can't act; and a `poke` carries `"who":"<userId>"`, the
+player to move it nudges. Clients from before group games show them as not started.
 A rematch is a new `game` message. A `move` has the game's `target`, a `ply` (0-based move number, so the first
 move is 0) and an `action` with a string `type`:
 
@@ -250,6 +260,13 @@ Move fields of `play`:
   `21 + row * 5 + col`. An already drawn line is illegal. The first player moves first; completing one or two boxes
   claims them for the mover, who moves again (the next `play` comes from the same player), otherwise the turn
   passes. The game ends when all 40 lines are drawn: most boxes wins (reason `boxes`), 8-8 draws. No draw offers.
+  With three or more players the board is 5x5 boxes (6x6 dots) by the same scheme with size 5: `{"line": 0..59}`,
+  horizontal lines `0..29` = `row * 5 + col` (dot rows 0-5, cols 0-4), vertical lines `30..59` = `30 + row * 6 +
+  col` (box rows 0-4, dot cols 0-5); box `row * 5 + col` is bounded by `row * 5 + col`, `(row + 1) * 5 + col`,
+  `30 + row * 6 + col` and `31 + row * 6 + col`. Closing a box still gives another turn; otherwise the turn passes
+  to the next seat that is not out. A player who resigns is skipped from then on and keeps their boxes but can't
+  win. The game ends when all 60 lines are drawn: most boxes among players still in wins, and equal tops all win
+  (reason `boxes`). No new move fields.
 - Go Fish: `{"rank": 1..13}`. Cards are `0..51`: rank = `card ~/ 4 + 1` (1 ace … 11 jack, 12 queen, 13 king), suit
   = `card % 4` (♠ ♥ ♦ ♣). The deck `0..51` is shuffled with the seed; 7 cards each are dealt alternately from the
   top (index 0), starting with the first player, and the rest is the stock, drawn from the top. The mover must hold
@@ -259,6 +276,14 @@ Move fields of `play`:
   hand first; then a player with no cards draws one from the stock, the mover first. A player to move with no cards
   and an empty stock is passed over automatically (no message). The game ends at 13 books: more books wins (reason
   `books`). No draw offers. Hands are hidden by the clients' screens only.
+  With three or more players (group chats): 7 cards each with 2–3 players, 5 each with 4–6, dealt round-robin from
+  seat 0. A play also names the player asked, `{"rank": 1..13, "from": <seat>}`: another seat still in the game and
+  holding cards (with two players `from` must be absent, else the play is refused). Only that player hands over;
+  books are laid for the mover then the player asked, and those two draw if left empty, mover first. A miss passes
+  the turn to the next seat up, passing over seats that are out or have no cards with an empty stock. At 13 books
+  the most books win (reason `books`; tied seats all win). A `resign` puts the player's hand, in order, at the
+  bottom of the stock, then every player left with no cards draws one from the top in seat order; their books still
+  count toward the 13 but they can't win.
 - War: `{"flip": true}`, by the player whose turn it is; turns alternate, the first player first. Cards as in Go
   Fish, aces high (2 lowest). The deck `0..51` is shuffled with the seed and dealt alternately from the top, 26
   each, the first player first; each deck is played from its top. A flip turns both top cards: the higher takes
@@ -273,10 +298,10 @@ Move fields of `play`:
   A `war` game may also carry `"twos":"beat_aces"` (a house rule picked when starting it, kept by a rematch): a 2
   beats an ace; the ace still beats every other card, and the 2 still loses to them. Other games, and other values,
   ignore the field.
-- Landlord: `{"a": "<action>", ...}`. A two-player property-trading game on a 40-space board (`0..39` clockwise
+- Landlord: `{"a": "<action>", ...}`. A property-trading game for 2 to 6 players on a 40-space board (`0..39` clockwise
   from Start; prices, rents and the two 16-card decks, Luck ids `0..15` and Family Fund `16..31`, are fixed in
   `app/lib/games/landlord/`). Setup: the generator is created from the seed, Luck `[0..15]` is shuffled, then
-  Family Fund `[16..31]`; both start with 1500 at Start. Dice are `randInt(6) + 1` twice. Cards are drawn from the
+  Family Fund `[16..31]`; everyone starts with 1500 at Start. Dice are `randInt(6) + 1` twice. Cards are drawn from the
   top and go to the bottom before they take effect; a get out of jail free card is held until used. Whoever must
   act sends the next `play`: a player in debt, else the receiver of a trade
   offer, else the turn player. Actions: `roll`, `pay_bail`, `use_card`, `buy`, `decline` (no auction: the property stays
@@ -285,6 +310,17 @@ Move fields of `play`:
   `bankrupt`. A payment that can't be made becomes a debt the debtor clears by selling or mortgaging (it is paid
   as soon as the cash covers it); a debtor who can't raise enough even by selling everything is bankrupt and the
   other player wins (reason `bankrupt`). Draw offers are allowed.
+  With three or more players (seats `0..n-1` in `players` order, the turn passing up the seats and skipping
+  players who are out): an `offer` must carry `"with":<seat>`, the player it is for (in the game, not the
+  offerer); only they `accept` or `reject` it. With two players `with` must be absent (an offer carrying it is
+  refused). The cards "pay the other player 50" and "collect 10 from the other player" pay or collect from each
+  player still in, in seat order after the drawer. A bankrupt player is out: owing a player, that player gets
+  their cash, jail-free cards and properties as they are (buildings and mortgages included, no interest); owing
+  the bank (or the pot), their cash is gone, their properties go back to the bank unowned, unmortgaged and
+  without buildings, and their cards go to the bottom of their decks. Their other debts are dropped, debts owed
+  to them are owed to the bank, a trade offer to or from them is withdrawn, and if it was their turn the next
+  player's turn begins. A `resign` is a bankruptcy to the bank. The last player in wins, with reason `bankrupt`,
+  or `resigned` if the last player to leave resigned.
 
 A direct chat runs at most one long game (Landlord) and one quick game (all the others) at once: a `game` message is
 inert if an unfinished, non-inert game of the same kind was running when it landed.

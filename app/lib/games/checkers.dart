@@ -23,7 +23,7 @@ const _diagonals = [(-1, -1), (-1, 1), (1, -1), (1, 1)];
 /// the game starts): then a player may make a plain step instead. Either way
 /// a jump sequence, once begun, must continue while it can, except that a man
 /// reaching the far row is crowned and the move ends.
-class CheckersBoard implements Board {
+class CheckersBoard with TwoSided implements Board {
   CheckersBoard._(
     List<CheckersSquare?> squares,
     this.toMove,

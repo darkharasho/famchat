@@ -2,7 +2,7 @@ import 'rules.dart';
 
 /// Four in a Row. First is red and moves first; a disc falls to the lowest
 /// empty cell of its column. Move: `{"col": 0..6}`.
-class FourInARowBoard implements Board {
+class FourInARowBoard with TwoSided implements Board {
   FourInARowBoard._(List<Side?> cells, this.lastCol)
     : _cells = List.unmodifiable(cells),
       winningLine = _findLine(cells);

@@ -154,12 +154,12 @@ void main() {
               height: 600,
               child: BoardView(
                 board: b,
-                mySide: me,
+                mySeat: me?.index,
                 onPlay: played.add,
                 thumbnail: thumbnail,
                 names: me == Side.second
-                    ? const ('Mom', 'You')
-                    : const ('You', 'Mom'),
+                    ? const ['Mom', 'You']
+                    : const ['You', 'Mom'],
               ),
             ),
           ),

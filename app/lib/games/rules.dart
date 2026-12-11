@@ -61,6 +61,16 @@ enum GameType {
     _ => 1,
   };
 
+  /// Most players a game can seat. Games for more than two can be played in
+  /// group chats, with everyone in the group at the table.
+  int get maxPlayers => switch (this) {
+    gofish || dotsandboxes || landlord => 6,
+    _ => 2,
+  };
+
+  /// Whether the game can be played in a group chat (more than two players).
+  bool get group => maxPlayers > 2;
+
   static GameType? fromWire(String s) {
     for (final t in values) {
       if (t.wire == s) return t;
@@ -69,20 +79,50 @@ enum GameType {
   }
 }
 
-/// [winner] null means a draw. [reason] is one of 'line', 'full', 'no_moves',
+/// [winner] null means a draw (or, for a game of more than two, see
+/// [winners]). [reason] is one of 'line', 'full', 'no_moves',
 /// 'checkmate', 'stalemate', 'discs', 'boxes', 'books', 'cards', 'bankrupt', 'threefold', 'fifty_moves',
 /// 'insufficient', 'resigned' or 'agreed'.
 class Outcome {
-  const Outcome(this.winner, this.reason);
+  const Outcome(Side? winner, this.reason) : _side = winner, _seats = null;
 
-  final Side? winner;
+  /// An outcome by seat (index in the game's players): [winners] empty is a
+  /// draw, more than one a tie between them.
+  const Outcome.seats(List<int> winners, this.reason)
+    : _seats = winners,
+      _side = null;
+
+  final Side? _side;
+  final List<int>? _seats;
   final String reason;
+
+  /// The winner as a two-player side: null for a draw or tie, or when the
+  /// one winner sits past the second seat (see [winners]).
+  Side? get winner {
+    final w = winners;
+    return w.length == 1 && w.single < 2 ? Side.values[w.single] : null;
+  }
+
+  /// The winning seats: one, several for a tie, or none for a draw.
+  List<int> get winners =>
+      _seats ?? (_side == null ? const [] : [_side.index]);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Outcome &&
+      other.reason == reason &&
+      other.winners.length == winners.length &&
+      Iterable.generate(winners.length).every((i) => other.winners[i] == winners[i]);
+
+  @override
+  int get hashCode => Object.hash(reason, Object.hashAll(winners));
 }
 
 /// An immutable game position. Positions on two phones are replayed from
 /// messages and must agree, so [play] is pure.
 abstract class Board {
-  Side get toMove;
+  /// The seat (index in the game's players: 0 is first) due to act.
+  int get seat;
 
   /// From the position only (not resign/agreed).
   Outcome? get outcome;
@@ -95,16 +135,42 @@ abstract class Board {
   bool get drawOffers;
 }
 
+/// A board for exactly two players: [toMove] is seat 0 ([Side.first]) or 1.
+mixin TwoSided implements Board {
+  Side get toMove;
+
+  @override
+  int get seat => toMove.index;
+}
+
+/// A board for two or more players (Go Fish, Dots and Boxes, Landlord).
+/// Seats are 0..[players]-1 in the game's `players` order.
+abstract interface class SeatedBoard implements Board {
+  /// How many seats the game has.
+  int get players;
+
+  /// Whether [seat] left the game (resigned, or went bankrupt in Landlord).
+  bool isOut(int seat);
+
+  /// The position after [seat] resigns in a game of three or more: the game
+  /// goes on without them (their turn passes on), and once one seat is left
+  /// it wins with reason `resigned`. Returns this board when [seat] is out
+  /// already or the game is over.
+  SeatedBoard resign(int seat);
+}
+
 /// The starting position of [t]. [seed] is the `game` message's seed, used
 /// by [GameType.seeded] games (a missing one deals from 0; such games are
 /// inert anyway). [optionalJumps] is checkers' house rule, and [wholeDeck]
-/// and [twosBeatAces] War's (each ignored by other games).
+/// and [twosBeatAces] War's (each ignored by other games). [players] is how
+/// many seats a [GameType.group] game has (2 for every other game).
 Board initialBoard(
   GameType t, [
   int? seed,
   bool optionalJumps = false,
   bool wholeDeck = false,
   bool twosBeatAces = false,
+  int players = 2,
 ]) {
   switch (t) {
     case GameType.tictactoe:
@@ -118,12 +184,12 @@ Board initialBoard(
     case GameType.reversi:
       return ReversiBoard.initial();
     case GameType.dotsandboxes:
-      return DotsAndBoxesBoard.initial();
+      return DotsAndBoxesBoard.initial(players);
     case GameType.gofish:
-      return GoFishBoard.deal(seed ?? 0);
+      return GoFishBoard.deal(seed ?? 0, players: players);
     case GameType.war:
       return WarBoard.deal(seed ?? 0, wholeDeck: wholeDeck, twosBeatAces: twosBeatAces);
     case GameType.landlord:
-      return LandlordBoard.setup(seed ?? 0);
+      return LandlordBoard.setup(seed ?? 0, players: players);
   }
 }

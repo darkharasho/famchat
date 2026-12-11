@@ -11,8 +11,7 @@ void main() {
   GameState game(CheckersBoard b) => GameState(
     id: 'g',
     type: GameType.checkers,
-    firstUserId: 'me',
-    secondUserId: 'mom',
+    players: const ['me', 'mom'],
     board: b,
     ply: 0,
     outcome: null,
