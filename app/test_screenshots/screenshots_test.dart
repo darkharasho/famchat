@@ -88,7 +88,7 @@ Uint8List _sunset() {
   return Uint8List.fromList(img.encodePng(image));
 }
 
-ChatDto _dto(String id, String kind, List<String> members, {String? title, int lastSeq = 0, Map<String, int> read = const {}}) =>
+ChatDto _dto(String id, String kind, List<String> members, {String? title, int lastSeq = 0, Map<String, int> read = const {}, int? pinnedAt}) =>
     ChatDto(
       id: id,
       kind: kind,
@@ -99,6 +99,7 @@ ChatDto _dto(String id, String kind, List<String> members, {String? title, int l
       lastSeq: lastSeq,
       lastMessageAt: 1,
       createdAt: 1,
+      pinnedAt: pinnedAt,
       members: [for (final m in members) MemberDto(userId: m, joinedSeq: 0, lastReadSeq: read[m] ?? lastSeq)],
     );
 
@@ -145,10 +146,10 @@ Future<void> _seed(_Family f) async {
 
   await db.bindDevice(f.mom.deviceId);
   await db.upsertChat(_dto('sunday', 'group', everyone, title: 'Sunday dinner', lastSeq: 10));
-  await db.upsertChat(_dto('gran', 'direct', [f.mom.userId, f.gran.userId], lastSeq: 3, read: {f.mom.userId: 1}));
+  await db.upsertChat(_dto('gran', 'direct', [f.mom.userId, f.gran.userId], lastSeq: 3, read: {f.mom.userId: 1}, pinnedAt: 2));
   await db.upsertChat(_dto('sam', 'direct', [f.mom.userId, f.sam.userId], lastSeq: 2));
   await db.upsertChat(_dto('cousins', 'group', [f.mom.userId, f.sam.userId, f.lily.userId, f.joe.userId], title: 'Cousins', lastSeq: 5, read: {f.mom.userId: 3}));
-  await db.upsertChat(_dto('dad', 'direct', [f.mom.userId, f.dad.userId], lastSeq: 1));
+  await db.upsertChat(_dto('dad', 'direct', [f.mom.userId, f.dad.userId], lastSeq: 1, pinnedAt: 1));
 
   final photo = PhotoBody(
     mediaKey: '01JC00000000000000000PH0T0',
