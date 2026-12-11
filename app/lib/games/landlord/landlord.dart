@@ -71,7 +71,17 @@ int _i(Side s) => s == Side.first ? 0 : 1;
 /// Two-player Landlord, a full-rules property-trading game
 /// (docs/superpowers/specs/2026-11-18-go-fish-and-landlord-design.md).
 /// Moves are `{"a": "<action>", ...}`; [toMove] is whoever must act now.
-class LandlordBoard implements Board {
+class LandlordBoard implements SeatedBoard {
+  // TEMP(group-games): two seats until this game seats more.
+  @override
+  int get seat => toMove.index;
+  @override
+  int get players => 2;
+  @override
+  bool isOut(int seat) => false;
+  @override
+  SeatedBoard resign(int seat) => this;
+
   LandlordBoard._(_State s)
     : _rng = s.rng,
       turn = s.turn,
@@ -204,7 +214,6 @@ class LandlordBoard implements Board {
   /// [s]'s cash plus everything they could sell or mortgage.
   int liquidation(Side s) => _state().liquidation(s);
 
-  @override
   Side get toMove => _state().toMove;
 
   @override

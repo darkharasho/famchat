@@ -260,7 +260,7 @@ void main() {
     });
 
     testWidgets('BoardView shows Landlord', (tester) async {
-      await tester.pumpWidget(host(BoardView(board: LandlordBoard.setup(1), mySide: first, onPlay: played.add)));
+      await tester.pumpWidget(host(BoardView(board: LandlordBoard.setup(1), mySeat: first.index, onPlay: played.add)));
       expect(find.byType(LandlordView), findsOneWidget);
     });
   });

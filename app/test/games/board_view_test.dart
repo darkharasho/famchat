@@ -60,12 +60,12 @@ void main() {
   }) => host(
     BoardView(
       board: board,
-      mySide: mySide,
+      mySeat: mySide?.index,
       onPlay: played.add,
       enabled: enabled,
       thumbnail: thumbnail,
-      initials: initials,
-      names: names,
+      initials: initials == null ? null : [initials.$1, initials.$2],
+      names: names == null ? null : [names.$1, names.$2],
     ),
   );
 
@@ -462,7 +462,7 @@ void main() {
             dimension: 160,
             child: BoardView(
               board: ChessBoard.fromFen('8/P7/8/8/8/8/8/k6K w - - 0 1'),
-              mySide: Side.first,
+              mySeat: 0,
               onPlay: played.add,
             ),
           ),
@@ -793,7 +793,7 @@ void main() {
             height: 300,
             child: BoardView(
               board: initialBoard(GameType.dotsandboxes).play({'line': 3})!,
-              mySide: Side.second,
+              mySeat: 1,
               onPlay: played.add,
             ),
           ),

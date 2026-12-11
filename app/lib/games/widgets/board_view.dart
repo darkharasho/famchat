@@ -20,7 +20,7 @@ import 'reversi_view.dart';
 import 'tictactoe_view.dart';
 import 'war_view.dart';
 
-/// An interactive board for any game, with [mySide] at the bottom. With
+/// An interactive board for any game, with [mySeat] at the bottom. With
 /// [thumbnail] it is a static picture: no interaction, selection or labels.
 ///
 /// Selection lives in the per-game views and clears when the position changes
@@ -29,7 +29,7 @@ class BoardView extends StatefulWidget {
   const BoardView({
     super.key,
     required this.board,
-    required this.mySide,
+    required this.mySeat,
     required this.onPlay,
     this.enabled = true,
     this.thumbnail = false,
@@ -39,21 +39,22 @@ class BoardView extends StatefulWidget {
 
   final Board board;
 
-  /// Null for spectators: first at the bottom and no interaction.
-  final Side? mySide;
+  /// My seat (index in the game's players; 0 is first). Null for
+  /// spectators: first at the bottom and no interaction.
+  final int? mySeat;
 
   /// Only called with moves `board.play()` accepts.
   final void Function(Map<String, Object?> move) onPlay;
   final bool enabled, thumbnail;
 
-  /// The (first, second) players' initials, shown where a game marks
-  /// ownership (Dots and Boxes). Null shows colours only.
-  final (String, String)? initials;
+  /// The players' initials in seat order, shown where a game marks ownership
+  /// (Dots and Boxes). Null shows colours only.
+  final List<String>? initials;
 
-  /// The (first, second) players' display names ("You" for the viewer), shown
+  /// The players' display names in seat order ("You" for the viewer), shown
   /// by each player's colour and score (not in thumbnails). Null shows colours
   /// and scores only.
-  final (String, String)? names;
+  final List<String>? names;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -64,77 +65,83 @@ class _BoardViewState extends State<BoardView> {
   Widget build(BuildContext context) {
     final b = widget.board;
     final interactive =
-        widget.enabled && !widget.thumbnail && widget.mySide != null;
+        widget.enabled && !widget.thumbnail && widget.mySeat != null;
+    // Two-player views take sides and (first, second) pairs.
+    final seat = widget.mySeat;
+    final mySide = seat == null || seat > 1 ? null : Side.values[seat];
+    (String, String)? pair(List<String>? l) =>
+        l == null || l.length < 2 ? null : (l[0], l[1]);
+    final names = pair(widget.names);
     final Widget view = switch (b) {
       TicTacToeBoard() => TicTacToeView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
       ),
       CheckersBoard() => CheckersView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
       ),
       ChessBoard() => ChessView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
       ),
       FourInARowBoard() => FourInARowView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: widget.names,
+        names: names,
       ),
       ReversiBoard() => ReversiView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: widget.names,
+        names: names,
       ),
       DotsAndBoxesBoard() => DotsAndBoxesView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        initials: widget.initials,
-        names: widget.names,
+        initials: pair(widget.initials),
+        names: names,
       ),
       GoFishBoard() => GoFishView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: widget.names,
+        names: names,
       ),
       WarBoard() => WarView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: widget.names,
+        names: names,
       ),
       LandlordBoard() => LandlordView(
         board: b,
-        mySide: widget.mySide,
+        mySide: mySide,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: widget.names,
+        names: names,
       ),
       _ => const SizedBox.shrink(),
     };
@@ -172,6 +179,16 @@ String sideColourName(Board b, Side side) {
   GoFishBoard() => b.scores,
   WarBoard() => b.score,
   _ => null,
+};
+
+/// Every seat's score in a game played for points, in seat order, or null.
+List<int>? boardScores(Board b) => switch (b) {
+  DotsAndBoxesBoard() => b.seatScores,
+  GoFishBoard() => b.seatScores,
+  _ => switch (boardScore(b)) {
+    (final a, final c) => [a, c],
+    null => null,
+  },
 };
 
 /// A small sample of [side]'s pieces on [b]'s board, to sit by a name.

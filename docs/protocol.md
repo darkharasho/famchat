@@ -187,6 +187,16 @@ Direct chats can hold games: tic-tac-toe (`tictactoe`), checkers (`checkers`), c
 ```
 
 The game's id is the `game` message's id; `first` is who moves first (X, dark, white), the other moves second.
+
+Group chats can play the games for more than two: Go Fish, Dots and Boxes and Landlord (up to 6 players each). Their
+`game` message lists everyone at the table in seat order, `first` first:
+`{"kind":"game", "game":"gofish", "first":"<userId>", "players":["<userId>", ...], "seed":...}`. The client that
+starts one seats everyone in the group, starter first; a rematch moves everyone up a seat (the old second goes
+first). `players` must be 2 to 6 distinct non-empty ids headed by `first`, else the game is inert, and so is any
+other game started in a group (direct chats ignore `players`). Seat 0 is `first`, and turns pass up the seats. With
+three or more players: a `resign` takes that player out and the others play on (the last one in wins, reason
+`resigned`); draw offers are ignored; a player who is out can't act; and a `poke` carries `"who":"<userId>"`, the
+player to move it nudges. Clients from before group games show them as not started.
 A rematch is a new `game` message. A `move` has the game's `target`, a `ply` (0-based move number, so the first
 move is 0) and an `action` with a string `type`:
 

@@ -119,8 +119,10 @@ class _GameBarSegmentState extends ConsumerState<GameBarSegment> {
     setState(() => _sending = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
-      await sync.sendMove(widget.chatId, g.id, g.type, g.ply, const {
+      await sync.sendMove(widget.chatId, g.id, g.type, g.ply, {
         'type': 'poke',
+        // With more than two players, say who: they're the one to move.
+        if (g.multi) 'who': ?g.toMoveUserId,
       });
       messenger?.showSnackBar(SnackBar(content: Text('Poked $opponentName')));
     } finally {
@@ -136,13 +138,20 @@ class _GameBarSegmentState extends ConsumerState<GameBarSegment> {
     final s = theme.colorScheme;
     final g = widget.game;
     final me = viewer.me;
-    final opponent = me == g.firstUserId ? g.secondUserId : g.firstUserId;
+    // Who's up when it isn't me (the one I can poke); else who I play.
+    final next = g.toMoveUserId;
+    final opponent = next != null && next != me
+        ? next
+        : me == g.firstUserId
+        ? g.secondUserId
+        : g.firstUserId;
     final myTurn = !viewer.readOnly && g.toMoveUserId == me;
     final canPoke =
         me != null &&
         !viewer.readOnly &&
-        g.sideOf(me) != null &&
-        g.toMoveUserId == opponent;
+        g.seatOf(me) != null &&
+        next != null &&
+        next != me;
     final lastPoke = canPoke
         ? ref.watch(
             messagesProvider(chatId).select(
@@ -223,7 +232,7 @@ class _GameBarSegmentState extends ConsumerState<GameBarSegment> {
                           glyph,
                           TextSpan(
                             text:
-                                ' ${g.type.title} with ${viewer.nameOf(opponent)} · ',
+                                ' ${g.type.title} with ${viewer.opponentsOf(g, me)} · ',
                           ),
                           TextSpan(text: viewer.status(g), style: statusStyle),
                         ],

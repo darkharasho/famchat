@@ -592,4 +592,71 @@ void main() {
       expect(activeGame(games, long: true)?.id, 'l');
     });
   });
+
+  group('group chats', () {
+    const family = ['A', 'B', 'C'];
+    MessageRow seated(String id, GameType t, List<String>? players, {int? seed = 7}) =>
+        row(players?.first ?? 'A', GameBody(t, players?.first ?? 'A', seed: seed, players: players), id: id);
+
+    test('players go on the wire and back', () {
+      final b = GameBody(GameType.gofish, 'A', seed: 1, players: const ['A', 'B', 'C']);
+      final back = Plaintext.decode(utf8.encode(jsonEncode(b.toJson()))) as GameBody;
+      expect(back.players, ['A', 'B', 'C']);
+      expect(back.validPlayers, isTrue);
+      expect(GameBody(GameType.gofish, 'A', seed: 1).toJson().containsKey('players'), isFalse);
+    });
+
+    test('a group game seats its players in order', () {
+      final g = deriveGames([seated('g', GameType.gofish, const ['B', 'A'])], family, direct: false).single;
+      expect(g.inert, isFalse);
+      expect(g.players, ['B', 'A']);
+      expect(g.toMoveUserId, 'B');
+      expect(g.seatOf('A'), 1);
+      expect(g.seatOf('C'), isNull);
+    });
+
+    test('two-player games, missing or bad players are inert in a group', () {
+      for (final (t, p) in [
+        (GameType.tictactoe, const ['A', 'B']),
+        (GameType.gofish, null),
+        (GameType.gofish, const ['A']),
+        (GameType.gofish, const ['A', 'A']),
+        (GameType.gofish, const ['A', 'B', 'C', 'D', 'E', 'F', 'G']),
+        (GameType.gofish, const ['A', '']),
+      ]) {
+        final g = deriveGames([seated('g', t, p)], family, direct: false).single;
+        expect(g.inert, isTrue, reason: '$t $p');
+      }
+    });
+
+    test('first must head the players', () {
+      final g = deriveGames([
+        row('A', const GameBody(GameType.gofish, 'A', seed: 1, players: ['B', 'A']), id: 'g'),
+      ], family, direct: false).single;
+      expect(g.inert, isTrue);
+    });
+
+    test('players are ignored in a direct chat', () {
+      final g = deriveGames([seated('g', GameType.gofish, const ['A', 'C'])], members).single;
+      expect(g.inert, isFalse);
+      expect(g.players, ['A', 'B']);
+    });
+
+    test('the cache agrees with a fresh replay for group games', () {
+      final rows = [seated('g', GameType.dotsandboxes, const ['A', 'B'], seed: null)];
+      final cache = GameCache();
+      final a = cache.derive(rows, family, direct: false).single;
+      final b = deriveGames(rows, family, direct: false).single;
+      expect(a.players, b.players);
+      expect(a.inert, b.inert);
+      expect(a.inert, isFalse);
+    });
+
+    test('a two-player outcome by seats names its winners', () {
+      expect(const Outcome(Side.second, 'line').winners, [1]);
+      expect(const Outcome(null, 'agreed').winners, isEmpty);
+      expect(const Outcome.seats([0, 2], 'books').winner, isNull);
+      expect(const Outcome.seats([1], 'books').winner, Side.second);
+    });
+  });
 }

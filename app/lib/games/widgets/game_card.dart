@@ -45,6 +45,7 @@ class _GameCardState extends ConsumerState<GameCard> {
     final s = theme.colorScheme;
     final me = viewer.me;
     final mySide = me == null ? null : g.sideOf(me);
+    final mySeat = me == null ? null : g.seatOf(me);
     final rematch = canRematch(games, g, viewer);
     final status = viewer.status(g);
     final myTurn = !g.inert && !viewer.readOnly && g.toMoveUserId == me;
@@ -103,12 +104,20 @@ class _GameCardState extends ConsumerState<GameCard> {
                           aspectRatio: boardAspectRatio(g.board),
                           child: BoardView(
                             board: g.board,
-                            mySide: mySide,
+                            mySeat: mySeat,
                             onPlay: (_) {},
                             thumbnail: true,
                           ),
                         ),
                         const SizedBox(height: Space.sm),
+                        if (g.multi)
+                          SeatScores(
+                            names: [for (final p in g.players) viewer.nameOf(p)],
+                            mySeat: mySeat,
+                            scores: boardScores(g.board),
+                            out: seatsOut(g),
+                          )
+                        else
                         ScoreRow(
                           mySide: mySide,
                           names: (

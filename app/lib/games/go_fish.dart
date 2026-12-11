@@ -31,7 +31,18 @@ class GoFishEvent {
 /// the mover holds. A match or a lucky draw goes again. Fours of a kind are
 /// booked automatically; a player left with no cards draws one. The game ends
 /// at 13 books: more books wins (reason `books`).
-class GoFishBoard implements Board {
+class GoFishBoard implements SeatedBoard {
+  // TEMP(group-games): two seats until this game seats more.
+  @override
+  int get seat => toMove.index;
+  @override
+  int get players => 2;
+  @override
+  bool isOut(int seat) => false;
+  @override
+  SeatedBoard resign(int seat) => this;
+  List<int> get seatScores => [scores.$1, scores.$2];
+
   GoFishBoard._(
     List<int> first,
     List<int> second,
@@ -117,7 +128,6 @@ class GoFishBoard implements Board {
 
   bool get _over => _books.$1.length + _books.$2.length == ranks;
 
-  @override
   Side get toMove =>
       hand(_turn).isEmpty && _stock.isEmpty ? _turn.other : _turn;
 

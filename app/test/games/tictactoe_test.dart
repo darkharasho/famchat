@@ -15,7 +15,7 @@ void main() {
 
   test('first player moves first', () {
     final b = start();
-    expect(b.toMove, Side.first);
+    expect(b.seat, 0);
     expect(b.outcome, isNull);
     expect(b.drawOffers, isFalse);
   });

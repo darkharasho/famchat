@@ -7,7 +7,18 @@ import 'rules.dart';
 /// lines are `20..39` = `20 + row * 5 + col` (box rows 0-3, dot cols 0-4).
 /// Boxes are `row * 4 + col`. Move: `{"line": 0..39}`; completing a box claims
 /// it and the mover goes again. Most boxes wins once every line is drawn.
-class DotsAndBoxesBoard implements Board {
+class DotsAndBoxesBoard implements SeatedBoard {
+  // TEMP(group-games): two seats until this game seats more.
+  @override
+  int get seat => toMove.index;
+  @override
+  int get players => 2;
+  @override
+  bool isOut(int seat) => false;
+  @override
+  SeatedBoard resign(int seat) => this;
+  List<int> get seatScores => [scores.$1, scores.$2];
+
   DotsAndBoxesBoard._(
     List<bool> lines,
     List<Side?> drawers,
@@ -97,7 +108,6 @@ class DotsAndBoxesBoard implements Board {
 
   bool get _over => !_lines.contains(false);
 
-  @override
   Side get toMove => _toMove;
 
   @override
