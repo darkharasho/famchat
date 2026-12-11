@@ -121,11 +121,11 @@ class _BoardViewState extends State<BoardView> {
       ),
       GoFishBoard() => GoFishView(
         board: b,
-        mySide: mySide,
+        mySeat: widget.mySeat,
         onPlay: widget.onPlay,
         interactive: interactive,
         thumbnail: widget.thumbnail,
-        names: names,
+        names: widget.names,
       ),
       WarBoard() => WarView(
         board: b,

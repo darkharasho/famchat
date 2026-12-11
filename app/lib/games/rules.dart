@@ -186,7 +186,7 @@ Board initialBoard(
     case GameType.dotsandboxes:
       return DotsAndBoxesBoard.initial();
     case GameType.gofish:
-      return GoFishBoard.deal(seed ?? 0);
+      return GoFishBoard.deal(seed ?? 0, players: players);
     case GameType.war:
       return WarBoard.deal(seed ?? 0, wholeDeck: wholeDeck, twosBeatAces: twosBeatAces);
     case GameType.landlord:

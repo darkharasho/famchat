@@ -269,6 +269,14 @@ Move fields of `play`:
   hand first; then a player with no cards draws one from the stock, the mover first. A player to move with no cards
   and an empty stock is passed over automatically (no message). The game ends at 13 books: more books wins (reason
   `books`). No draw offers. Hands are hidden by the clients' screens only.
+  With three or more players (group chats): 7 cards each with 2–3 players, 5 each with 4–6, dealt round-robin from
+  seat 0. A play also names the player asked, `{"rank": 1..13, "from": <seat>}`: another seat still in the game and
+  holding cards (with two players `from` must be absent, else the play is refused). Only that player hands over;
+  books are laid for the mover then the player asked, and those two draw if left empty, mover first. A miss passes
+  the turn to the next seat up, passing over seats that are out or have no cards with an empty stock. At 13 books
+  the most books win (reason `books`; tied seats all win). A `resign` puts the player's hand, in order, at the
+  bottom of the stock, then every player left with no cards draws one from the top in seat order; their books still
+  count toward the 13 but they can't win.
 - War: `{"flip": true}`, by the player whose turn it is; turns alternate, the first player first. Cards as in Go
   Fish, aces high (2 lowest). The deck `0..51` is shuffled with the seed and dealt alternately from the top, 26
   each, the first player first; each deck is played from its top. A flip turns both top cards: the higher takes
