@@ -1672,11 +1672,13 @@ class ChatSync {
     bool optionalJumps = false,
     bool wholeDeck = false,
     bool twosBeatAces = false,
+    List<String>? players,
   }) => _enqueueMessage(
     chatId,
     GameBody(
       game,
       first,
+      players: players,
       seed: game.seeded ? seed ?? newSeed() : null,
       optionalJumps: optionalJumps,
       wholeDeck: wholeDeck,

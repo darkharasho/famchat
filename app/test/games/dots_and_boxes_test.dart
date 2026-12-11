@@ -11,12 +11,12 @@ DotsAndBoxesBoard play(DotsAndBoxesBoard b, int line) =>
 void main() {
   test('fresh board: nothing drawn, first to move, 0-0', () {
     final b = start();
-    expect(b.toMove, Side.first);
+    expect(b.seat, 0);
     expect(b.outcome, isNull);
     expect(b.drawOffers, isFalse);
     expect(b.scores, (0, 0));
     expect(b.lastLine, isNull);
-    for (var i = 0; i < DotsAndBoxesBoard.lineCount; i++) {
+    for (var i = 0; i < b.lineCount; i++) {
       expect(b.drawn(i), isFalse);
     }
     for (var i = 0; i < 16; i++) {
@@ -37,12 +37,12 @@ void main() {
   test('drawing a line passes the turn', () {
     final b = play(start(), 0);
     expect(b.drawn(0), isTrue);
-    expect(b.drawer(0), Side.first);
+    expect(b.drawer(0), 0);
     expect(b.lastLine, 0);
-    expect(b.toMove, Side.second);
+    expect(b.seat, 1);
     final c = play(b, 39);
-    expect(c.drawer(39), Side.second);
-    expect(c.toMove, Side.first);
+    expect(c.drawer(39), 1);
+    expect(c.seat, 0);
     // The original is untouched.
     expect(b.drawn(39), isFalse);
   });
@@ -52,23 +52,23 @@ void main() {
     for (final l in [0, 4, 20]) {
       b = play(b, l);
     }
-    expect(b.toMove, Side.second);
+    expect(b.seat, 1);
     b = play(b, 21);
-    expect(b.owner(0), Side.second);
+    expect(b.owner(0), 1);
     expect(b.scores, (0, 1));
-    expect(b.toMove, Side.second);
+    expect(b.seat, 1);
     // Next plain line passes the turn again.
     b = play(b, 10);
-    expect(b.toMove, Side.first);
+    expect(b.seat, 0);
   });
 
   test('double box gives both boxes and one extra turn', () {
     final b = DotsAndBoxesBoard.custom({0, 4, 20, 1, 5, 22}, {}, Side.first);
     final n = play(b, 21);
-    expect(n.owner(0), Side.first);
-    expect(n.owner(1), Side.first);
+    expect(n.owner(0), 0);
+    expect(n.owner(1), 0);
     expect(n.scores, (2, 0));
-    expect(n.toMove, Side.first);
+    expect(n.seat, 0);
     expect(n.lastLine, 21);
   });
 
@@ -127,7 +127,7 @@ void main() {
       a = play(a, l);
       b = play(b, l);
     }
-    expect(a.toMove, b.toMove);
+    expect(a.seat, b.seat);
     expect(a.scores, b.scores);
     for (var i = 0; i < 16; i++) {
       expect(a.owner(i), b.owner(i));

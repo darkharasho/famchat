@@ -100,6 +100,7 @@ sealed class Plaintext {
         if (game is! String) throw const FormatException('bad game');
         final type = GameType.fromWire(game);
         final seed = wireInt(j['seed']);
+        final players = j['players'];
         final validSeed = seed != null && seed >= 0 && seed <= 0xFFFFFFFF ? seed : null;
         return type == null
             ? UnknownBody(kind, j)
@@ -110,6 +111,9 @@ sealed class Plaintext {
                 optionalJumps: type == GameType.checkers && j['jumps'] == 'optional',
                 wholeDeck: type == GameType.war && j['until'] == 'all_cards',
                 twosBeatAces: type == GameType.war && j['twos'] == 'beat_aces',
+                players: players is List && players.every((p) => p is String)
+                    ? List<String>.unmodifiable(players.cast<String>())
+                    : null,
               );
       case 'move':
         final target = j['target'], game = j['game'], ply = wireInt(j['ply']), action = j['action'];
@@ -715,9 +719,14 @@ String _mime(Map<String, Object?> j) {
 /// Starts a game in a direct chat; the message's id is the game's id (docs/protocol.md "Games").
 /// [first] is the user who moves first (X, dark, white).
 class GameBody extends Plaintext {
-  const GameBody(this.game, this.first, {this.seed, this.optionalJumps = false, this.wholeDeck = false, this.twosBeatAces = false});
+  const GameBody(this.game, this.first, {this.seed, this.optionalJumps = false, this.wholeDeck = false, this.twosBeatAces = false, this.players});
   final GameType game;
   final String first;
+
+  /// A group chat's game: everyone at the table in seat order, [first] first
+  /// (docs/protocol.md "Games"). Null in direct chats, and when not a list of
+  /// strings; [validPlayers] says whether a group game can start with it.
+  final List<String>? players;
 
   /// `0..4294967295`, for games with luck (docs/protocol.md "Games"); null when absent or invalid.
   final int? seed;
@@ -741,7 +750,20 @@ class GameBody extends Plaintext {
     if (optionalJumps && game == GameType.checkers) 'jumps': 'optional',
     if (wholeDeck && game == GameType.war) 'until': 'all_cards',
     if (twosBeatAces && game == GameType.war) 'twos': 'beat_aces',
+    'players': ?players,
   };
+
+  /// Whether [players] seats a group game: 2 to [GameType.maxPlayers]
+  /// distinct, non-empty ids, [first] first.
+  bool get validPlayers {
+    final p = players;
+    return p != null &&
+        p.length >= 2 &&
+        p.length <= game.maxPlayers &&
+        p.first == first &&
+        p.every((u) => u.isNotEmpty) &&
+        p.toSet().length == p.length;
+  }
 }
 
 /// One action in the game [target] (a `game` message id) at move number [ply]. [action] has a string

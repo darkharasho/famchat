@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../go_fish.dart';
-import '../rules.dart';
+import 'board_parts.dart';
 
 const _words = {1: 'Ace', 11: 'Jack', 12: 'Queen', 13: 'King'};
 const _faces = {1: 'A', 11: 'J', 12: 'Q', 13: 'K'};
@@ -17,19 +17,25 @@ String rankName(int rank, {bool plural = false}) =>
 
 String _a(int rank) => rank == 1 || rank == 8 ? 'an' : 'a';
 
-/// One ask as a log line seen by [viewer], with [names] (first, second) as
-/// shown ("You" for the viewer): "Mom asked for 7s — you gave 2". A card
-/// drawn on "Go fish" is named only to the asker, or to both if it matched.
-String goFishLog(GoFishEvent e, Side viewer, (String, String) names) {
-  String name(Side s) => s == Side.first ? names.$1 : names.$2;
-  final asker = name(e.asker), other = name(e.asker.other);
+/// [name] as the object of a sentence: "you" for the viewer.
+String _obj(String name) => name == 'You' ? 'you' : name;
+
+/// One ask as a log line seen by seat [viewer], with [names] in seat order as
+/// shown ("You" for the viewer). Two players: "Mom asked for 7s — you gave
+/// 2"; more: "Mom asked Sam for 7s · Go fish". A card drawn on "Go fish" is
+/// named only to the asker, or to everyone if it matched.
+String goFishLog(GoFishEvent e, int viewer, List<String> names) {
+  String name(int s) => s < names.length ? names[s] : 'Player ${s + 1}';
+  final asker = name(e.asker), other = name(e.from);
   final you = asker == 'You';
   final b = StringBuffer(
-    '$asker asked for ${rankName(e.rank, plural: true)} — ',
+    names.length > 2
+        ? '$asker asked ${_obj(other)} for ${rankName(e.rank, plural: true)} · '
+        : '$asker asked for ${rankName(e.rank, plural: true)} — ',
   );
   final drawn = e.drawn;
   if (e.given > 0) {
-    b.write('${other == 'You' ? 'you' : other} gave ${e.given}');
+    b.write('${_obj(other)} gave ${e.given}');
   } else {
     b.write('Go fish');
     if (drawn != null && e.again) {
@@ -87,15 +93,16 @@ List<GoFishEvent> goFishNewEvents(GoFishBoard before, GoFishBoard now) {
 bool _same(GoFishEvent x, GoFishEvent y) =>
     identical(x, y) ||
     (x.asker == y.asker &&
+        x.from == y.from &&
         x.rank == y.rank &&
         x.given == y.given &&
         x.drawn == y.drawn &&
         x.again == y.again &&
         listEquals(x.booked, y.booked));
 
-/// Where a cue starts or ends: a player's cards (my hand or the opponent's
-/// fan) or the pond.
-enum _Spot { mine, theirs, pond }
+/// Where a cue starts or ends: a seat's cards (my hand for the bottom seat)
+/// or the pond.
+const _pondSpot = -1;
 
 /// One timed piece of an ask played out: [at] ms from the start, for [len].
 sealed class _Cue {
@@ -103,11 +110,11 @@ sealed class _Cue {
   final int at, len;
 }
 
-/// A speech bubble from [mine] (my hand) or the opponent's seat.
+/// A speech bubble from [seat] (by my hand for the bottom seat).
 class _Bubble extends _Cue {
-  const _Bubble(super.at, super.len, this.text, {required this.mine});
+  const _Bubble(super.at, super.len, this.text, {required this.seat});
   final String text;
-  final bool mine;
+  final int seat;
 }
 
 /// Big words over the pond: "Go fish!", "Lucky!", "Book of 7s!".
@@ -121,8 +128,8 @@ class _Ripple extends _Cue {
   const _Ripple(super.at, super.len);
 }
 
-/// A card moving [from] → [to]: face up if [card] is known to me, turning
-/// over on the way if [flip].
+/// A card moving [from] → [to] (seats, or [_pondSpot]): face up if [card] is
+/// known to me, turning over on the way if [flip].
 class _Flight extends _Cue {
   const _Flight(
     super.at,
@@ -132,7 +139,7 @@ class _Flight extends _Cue {
     this.card,
     this.flip = false,
   });
-  final _Spot from, to;
+  final int from, to;
   final int? card;
   final bool flip;
 }
@@ -153,24 +160,33 @@ class _Script {
   final List<_Cue> cues;
   final int swap, total;
 
-  /// [events] (new since [before], ending at [after]) from [me]'s seat;
-  /// [me] null is a spectator, who sees no faces.
+  /// [events] (new since [before], ending at [after]) from [me]'s seat, with
+  /// [names] in seat order; [me] null is a spectator, who sees no faces.
   factory _Script.plan(
     List<GoFishEvent> events,
     GoFishBoard before,
     GoFishBoard after,
-    Side? me,
+    int? me,
+    List<String> names,
   ) {
-    final seat = me ?? Side.first;
+    final bottom = me ?? 0;
     final cues = <_Cue>[];
     var t = 0, swap = 0;
-    _Spot spot(Side s) => s == seat ? _Spot.mine : _Spot.theirs;
     for (final e in events) {
-      final asker = e.asker, giver = e.asker.other;
-      final mine = asker == seat;
+      final asker = e.asker, giver = e.from;
+      final mine = asker == bottom;
       final r = e.rank;
+      // With more players the asker names whom they ask.
+      final any = 'any ${rankName(r, plural: true)}?';
       cues.add(
-        _Bubble(t, 1000, 'Got any ${rankName(r, plural: true)}?', mine: mine),
+        _Bubble(
+          t,
+          1000,
+          after.multi && giver != bottom && giver < names.length
+              ? '${names[giver]}, got $any'
+              : 'Got $any',
+          seat: asker,
+        ),
       );
       final int land;
       if (e.given > 0) {
@@ -179,7 +195,7 @@ class _Script {
             t + 900,
             800,
             e.given == 1 ? 'Here you go' : "Here's ${e.given}",
-            mine: !mine,
+            seat: giver,
           ),
         );
         final faces = me == null
@@ -191,8 +207,8 @@ class _Script {
             _Flight(
               t + 1300 + i * 160,
               700,
-              spot(giver),
-              spot(asker),
+              giver,
+              asker,
               card: i < faces.length ? faces[i] : null,
               flip: asker == me,
             ),
@@ -201,7 +217,7 @@ class _Script {
         land = t + 1300 + (n - 1) * 160 + 700;
       } else {
         cues
-          ..add(_Bubble(t + 900, 700, 'Go fish!', mine: !mine))
+          ..add(_Bubble(t + 900, 700, 'Go fish!', seat: giver))
           ..add(_Splash(t + 1300, 1200, 'Go fish!'))
           ..add(_Ripple(t + 1500, 1100))
           ..add(_Ripple(t + 1750, 1100))
@@ -211,8 +227,8 @@ class _Script {
             _Flight(
               t + 2000,
               700,
-              _Spot.pond,
-              spot(asker),
+              _pondSpot,
+              asker,
               card: asker == me || e.again ? e.drawn : null,
               flip: asker == me || e.again,
             ),
@@ -251,33 +267,39 @@ class _Script {
     GoFishEvent e,
     GoFishBoard before,
     GoFishBoard after,
-    Side me,
+    int me,
   ) {
     bool ofRank(int c) => GoFishBoard.rankOf(c) == e.rank;
-    if (e.asker != me) return before.hand(me).where(ofRank).toList();
-    final had = before.hand(me).where(ofRank).toSet();
+    if (e.from == me) return before.handOf(me).where(ofRank).toList();
+    if (e.asker != me) return const [];
+    final had = before.handOf(me).where(ofRank).toSet();
     if (e.booked.contains((me, e.rank))) {
       return [
         for (var s = 0; s < 4; s++)
           if (!had.contains((e.rank - 1) * 4 + s)) (e.rank - 1) * 4 + s,
       ];
     }
-    return after.hand(me).where((c) => ofRank(c) && !had.contains(c)).toList();
+    return after
+        .handOf(me)
+        .where((c) => ofRank(c) && !had.contains(c))
+        .toList();
   }
 }
 
-/// Go Fish from [mySide]'s seat, on a teal table: the opponent's card backs
-/// and books on top, the stock as a pond in the middle with the latest asks
-/// under it (tap for them all), my books and my hand (grouped by rank; tap a
-/// rank to ask for it) at the bottom. Each new ask plays out: a speech
-/// bubble, the answer, the cards flying across or "Go fish!" splashing in the
-/// pond. The opponent's cards and the stock are never drawn face up;
-/// spectators and thumbnails see no faces.
+/// Go Fish from [mySeat]'s seat, on a teal table: the other players' card
+/// backs and books on top (one row with two players, a grid of seats with
+/// more), the stock as a pond in the middle with the latest asks under it
+/// (tap for them all), my books and my hand (grouped by rank; tap a rank to
+/// ask for it) at the bottom. With three or more players I first tap the
+/// player to ask. Each new ask plays out: a speech bubble, the answer, the
+/// cards flying across or "Go fish!" splashing in the pond. Other players'
+/// cards and the stock are never drawn face up; spectators (seat 0 at the
+/// bottom) and thumbnails see no faces.
 class GoFishView extends StatefulWidget {
   const GoFishView({
     super.key,
     required this.board,
-    required this.mySide,
+    required this.mySeat,
     required this.onPlay,
     required this.interactive,
     required this.thumbnail,
@@ -285,12 +307,14 @@ class GoFishView extends StatefulWidget {
   });
 
   final GoFishBoard board;
-  final Side? mySide;
+
+  /// My seat, or null for a spectator.
+  final int? mySeat;
   final void Function(Map<String, Object?> move) onPlay;
   final bool interactive, thumbnail;
 
-  /// (first, second) players' display names, or null.
-  final (String, String)? names;
+  /// The players' display names in seat order ("You" for me), or null.
+  final List<String>? names;
 
   /// How many log lines show under the pond.
   static const logLines = 2;
@@ -304,10 +328,13 @@ class _GoFishViewState extends State<GoFishView>
   late final AnimationController _clock = AnimationController(vsync: this);
   _Script _script = _Script.none;
   GoFishBoard? _before;
-  final _stack = GlobalKey(),
-      _theirs = GlobalKey(),
-      _pond = GlobalKey(),
-      _hand = GlobalKey();
+  final _stack = GlobalKey(), _pond = GlobalKey(), _hand = GlobalKey();
+  final _seats = <int, GlobalKey>{};
+
+  /// The player I picked to ask (three or more players).
+  int? _target;
+
+  GlobalKey _seatKey(int seat) => _seats[seat] ??= GlobalKey();
 
   @override
   void didUpdateWidget(GoFishView old) {
@@ -321,7 +348,13 @@ class _GoFishViewState extends State<GoFishView>
       return;
     }
     _before = old.board;
-    _script = _Script.plan(fresh, old.board, widget.board, widget.mySide);
+    _script = _Script.plan(
+      fresh,
+      old.board,
+      widget.board,
+      widget.mySeat,
+      _names,
+    );
     _clock
       ..duration = Duration(milliseconds: _script.total)
       ..forward(from: 0);
@@ -333,14 +366,36 @@ class _GoFishViewState extends State<GoFishView>
     super.dispose();
   }
 
-  (String, String) get _names {
-    final me = widget.mySide ?? Side.first;
-    return widget.names ??
-        (me == Side.first ? ('You', 'Opponent') : ('Opponent', 'You'));
+  List<String> get _names {
+    final n = widget.board.players;
+    final given = widget.names;
+    if (given != null && given.length >= n) return given;
+    if (n == 2) {
+      return (widget.mySeat ?? 0) == 0
+          ? const ['You', 'Opponent']
+          : const ['Opponent', 'You'];
+    }
+    return [
+      for (var s = 0; s < n; s++)
+        s == widget.mySeat ? 'You' : 'Player ${s + 1}',
+    ];
   }
 
+  /// Each seat's colour: with two players coral for the bottom seat and blue
+  /// for the other, as before; with more, the seat colours.
+  List<Color> _colours(BuildContext context, GoFishBoard board, int bottom) => [
+    for (var s = 0; s < board.players; s++)
+      board.multi
+          ? seatColor(context, s)
+          : s == bottom
+          ? _Pal.coral
+          : _Pal.them,
+  ];
+
   void _showLog(BuildContext context, GoFishBoard board) {
-    final me = widget.mySide ?? Side.first;
+    final me = widget.mySeat ?? 0;
+    final names = _names;
+    final colours = _colours(context, board, me);
     final events = board.events.reversed.toList();
     showModalBottomSheet<void>(
       context: context,
@@ -376,12 +431,11 @@ class _GoFishViewState extends State<GoFishView>
                           return ListTile(
                             dense: true,
                             leading: _Tag(
-                              side: e.asker,
-                              me: me,
-                              names: _names,
+                              name: names[e.asker],
+                              color: colours[e.asker],
                               size: 24,
                             ),
-                            title: Text(goFishLog(e, me, _names)),
+                            title: Text(goFishLog(e, me, names)),
                           );
                         },
                       ),
@@ -406,26 +460,37 @@ class _GoFishViewState extends State<GoFishView>
     double since(int start, int len) =>
         playing ? ((ms - start) / len).clamp(0.0, 1.0) : 1.0;
 
-    final me = widget.mySide ?? Side.first;
-    final them = me.other;
+    final mySeat = widget.mySeat;
+    final me = mySeat ?? 0;
+    final multi = board.multi;
     final names = _names;
-    String name(Side s) => s == Side.first ? names.$1 : names.$2;
+    final colours = _colours(context, board, me);
+    final over = board.outcome != null;
     final canPlay =
         widget.interactive &&
-        widget.mySide != null &&
-        board.outcome == null &&
-        board.toMove == widget.mySide &&
+        mySeat != null &&
+        !over &&
+        board.seat == mySeat &&
         !playing;
+    // Whom I ask: with two players the other; with more, the one I picked
+    // (or the only one I can ask).
+    final targets = canPlay && multi ? board.targetsOf(me) : const <int>[];
+    final target = targets.length == 1
+        ? targets.single
+        : targets.contains(_target)
+        ? _target
+        : null;
+    final canAsk = canPlay && (!multi || target != null);
 
     // Cards and books that just arrived bounce in once the cards land.
     final before = _before;
     final arrived = before == null || !playing
         ? const <int>{}
-        : widget.board.hand(me).toSet().difference(before.hand(me).toSet());
+        : widget.board.handOf(me).toSet().difference(before.handOf(me).toSet());
     final arrive = since(_script.swap, 500);
-    int newBooks(Side s) => before == null || !playing
+    int newBooks(int s) => before == null || !playing
         ? 0
-        : widget.board.books(s).length - before.books(s).length;
+        : widget.board.booksOf(s).length - before.booksOf(s).length;
     final pop = since(_script.swap + 150, 650);
     int? lifted;
     var lift = 0.0;
@@ -442,6 +507,20 @@ class _GoFishViewState extends State<GoFishView>
         ? board.events.sublist(board.events.length - GoFishView.logLines)
         : board.events;
 
+    final String? hint;
+    if (canPlay) {
+      hint = !multi
+          ? 'Tap a rank to ask for it'
+          : target == null
+          ? 'Tap a player to ask'
+          : 'Tap a rank to ask ${_obj(names[target])}';
+    } else if (multi && !over && !playing) {
+      final who = names[board.seat];
+      hint = who == 'You' ? 'Your turn' : "$who's turn";
+    } else {
+      hint = null;
+    }
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: _Pal.table,
@@ -450,6 +529,9 @@ class _GoFishViewState extends State<GoFishView>
       child: LayoutBuilder(
         builder: (context, box) {
           final cardW = (box.maxWidth / 8.2).clamp(30.0, 52.0);
+          final others = [
+            for (var k = 1; k < board.players; k++) (me + k) % board.players,
+          ];
           return Stack(
             key: _stack,
             clipBehavior: Clip.hardEdge,
@@ -459,17 +541,40 @@ class _GoFishViewState extends State<GoFishView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _PlayerRow(
-                      key: _theirs,
-                      side: them,
-                      me: me,
-                      names: names,
-                      count: board.hand(them).length,
-                      books: board.books(them),
-                      fresh: newBooks(them),
-                      pop: pop,
-                      cardW: cardW * 0.7,
-                    ),
+                    if (!multi)
+                      _PlayerRow(
+                        key: _seatKey(others.single),
+                        name: names[others.single],
+                        color: colours[others.single],
+                        count: board.handOf(others.single).length,
+                        books: board.booksOf(others.single),
+                        fresh: newBooks(others.single),
+                        pop: pop,
+                        cardW: cardW * 0.7,
+                      )
+                    else
+                      _Seats(
+                        children: [
+                          for (final s in others)
+                            KeyedSubtree(
+                              key: _seatKey(s),
+                              child: _SeatTile(
+                                key: Key('ask-$s'),
+                                name: names[s],
+                                color: colours[s],
+                                count: board.handOf(s).length,
+                                books: board.booksOf(s).length,
+                                fresh: newBooks(s) > 0 && pop < 1,
+                                turn: !over && board.seat == s,
+                                out: board.isOut(s),
+                                selected: canPlay && target == s,
+                                onTap: targets.contains(s)
+                                    ? () => setState(() => _target = s)
+                                    : null,
+                              ),
+                            ),
+                        ],
+                      ),
                     const SizedBox(height: 10),
                     Expanded(
                       child: _Pond(key: _pond, stock: board.stockCount),
@@ -480,24 +585,27 @@ class _GoFishViewState extends State<GoFishView>
                       total: board.events.length,
                       me: me,
                       names: names,
+                      colours: colours,
                       onTap: () => _showLog(context, board),
                     ),
                     const SizedBox(height: 6),
                     _MyBooks(
-                      label: name(me) == 'You'
+                      label: names[me] == 'You'
                           ? 'Your books'
-                          : "${name(me)}'s books",
-                      books: board.books(me),
+                          : "${names[me]}'s books",
+                      color: multi ? colours[me] : null,
+                      out: multi && board.isOut(me),
+                      books: board.booksOf(me),
                       fresh: newBooks(me),
                       pop: pop,
                     ),
                     const SizedBox(height: 4),
-                    if (widget.mySide == null)
+                    if (mySeat == null)
                       _PlayerRow(
-                        side: me,
-                        me: me,
-                        names: names,
-                        count: board.hand(me).length,
+                        key: multi ? _seatKey(me) : null,
+                        name: names[me],
+                        color: colours[me],
+                        count: board.handOf(me).length,
                         books: const [],
                         fresh: 0,
                         pop: 1,
@@ -506,36 +614,44 @@ class _GoFishViewState extends State<GoFishView>
                     else
                       _Hand(
                         key: _hand,
-                        cards: board.hand(me),
+                        cards: board.handOf(me),
                         cardW: cardW,
-                        canPlay: canPlay,
+                        canPlay: canAsk,
                         lifted: lifted,
                         lift: lift,
                         arrived: arrived,
                         arrive: arrive,
-                        onAsk: (rank) => widget.onPlay({'rank': rank}),
+                        onAsk: (rank) => widget.onPlay({
+                          'rank': rank,
+                          if (multi) 'from': target,
+                        }),
                       ),
                     SizedBox(
                       height: 22,
-                      child: canPlay
-                          ? const Center(
+                      child: hint == null
+                          ? null
+                          : Center(
                               child: Text(
-                                'Tap a rank to ask for it',
-                                style: TextStyle(
+                                hint,
+                                key: const Key('gofish-hint'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
                                   color: _Pal.muted,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            )
-                          : null,
+                            ),
                     ),
                   ],
                 ),
               ),
               if (playing)
                 Positioned.fill(
-                  child: IgnorePointer(child: _cues(ms, cardW, box.biggest)),
+                  child: IgnorePointer(
+                    child: _cues(ms, cardW, box.biggest, me, multi),
+                  ),
                 ),
             ],
           );
@@ -544,8 +660,9 @@ class _GoFishViewState extends State<GoFishView>
     );
   }
 
-  /// The cues running at [ms], drawn over the table.
-  Widget _cues(double ms, double cardW, Size size) {
+  /// The cues running at [ms], drawn over the table, with seat [bottom] at
+  /// the bottom.
+  Widget _cues(double ms, double cardW, Size size, int bottom, bool multi) {
     final stack = _stack.currentContext?.findRenderObject() as RenderBox?;
     if (stack == null || !stack.hasSize) return const SizedBox.shrink();
     Rect? rectOf(GlobalKey k) {
@@ -555,15 +672,16 @@ class _GoFishViewState extends State<GoFishView>
     }
 
     final pond = rectOf(_pond);
-    final theirs = rectOf(_theirs);
     final hand =
         rectOf(_hand) ??
         Rect.fromLTWH(0, size.height - cardW * 2.2, size.width, cardW * 1.4);
-    Rect? at(_Spot s) => switch (s) {
-      _Spot.mine => hand,
-      _Spot.theirs => theirs,
-      _Spot.pond => pond,
-    };
+    Rect? at(int spot) => spot == _pondSpot
+        ? pond
+        : spot == bottom
+        ? hand
+        : _seats[spot] == null
+        ? null
+        : rectOf(_seats[spot]!);
 
     final out = <Widget>[];
     for (final c in _script.cues) {
@@ -571,29 +689,50 @@ class _GoFishViewState extends State<GoFishView>
       if (local < 0 || local > c.len) continue;
       final p = local / c.len;
       switch (c) {
-        case _Bubble(:final text, :final mine):
-          final anchor = mine ? hand : theirs;
+        case _Bubble(:final text, :final seat):
+          final mine = seat == bottom;
+          final anchor = at(seat);
           if (anchor == null) break;
           final scale = Curves.elasticOut
               .transform((local / 450).clamp(0.0, 1.0))
               .clamp(0.0, 1.3);
           final fade = ((c.len - local) / 250).clamp(0.0, 1.0);
-          out.add(
-            Positioned(
-              left: mine ? 28 : null,
-              right: mine ? null : 28,
-              top: mine ? null : anchor.bottom + 4,
-              bottom: mine ? size.height - anchor.top + 10 : null,
-              child: Opacity(
-                opacity: fade,
-                child: Transform.scale(
-                  scale: 0.3 + 0.7 * scale,
-                  alignment: mine ? Alignment.bottomLeft : Alignment.topRight,
-                  child: _SpeechBubble(text: text, mine: mine),
-                ),
-              ),
+          final bubble = Opacity(
+            opacity: fade,
+            child: Transform.scale(
+              scale: 0.3 + 0.7 * scale,
+              alignment: mine
+                  ? Alignment.bottomLeft
+                  : multi
+                  ? Alignment.topCenter
+                  : Alignment.topRight,
+              child: _SpeechBubble(text: text, mine: mine),
             ),
           );
+          if (mine || !multi) {
+            out.add(
+              Positioned(
+                left: mine ? 28 : null,
+                right: mine ? null : 28,
+                top: mine ? null : anchor.bottom + 4,
+                bottom: mine ? size.height - anchor.top + 10 : null,
+                child: bubble,
+              ),
+            );
+          } else {
+            // Under the asking seat's tile, kept on the table.
+            final x = size.width <= 0
+                ? 0.0
+                : (anchor.center.dx / size.width * 2 - 1).clamp(-1.0, 1.0);
+            out.add(
+              Positioned(
+                left: 8,
+                right: 8,
+                top: anchor.bottom + 4,
+                child: Align(alignment: Alignment(x, -1), child: bubble),
+              ),
+            );
+          }
         case _Splash(:final text, :final gold):
           if (pond == null) break;
           final grow = Curves.elasticOut.transform((p / 0.35).clamp(0.0, 1.0));
@@ -746,50 +885,38 @@ class _SplashText extends StatelessWidget {
   );
 }
 
-/// A player's initial in their colour: coral for me, blue for the other.
+/// A player's initial in their [color].
 class _Tag extends StatelessWidget {
-  const _Tag({
-    required this.side,
-    required this.me,
-    required this.names,
-    this.size = 18,
-  });
+  const _Tag({required this.name, required this.color, this.size = 18});
 
-  final Side side, me;
-  final (String, String) names;
+  final String name;
+  final Color color;
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final name = side == Side.first ? names.$1 : names.$2;
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: side == me ? _Pal.coral : _Pal.them,
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+    child: Text(
+      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: size * 0.5,
+        fontWeight: FontWeight.w900,
+        height: 1,
       ),
-      child: Text(
-        name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size * 0.5,
-          fontWeight: FontWeight.w900,
-          height: 1,
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// A name, a fan of card backs with the count, and the books made.
 class _PlayerRow extends StatelessWidget {
   const _PlayerRow({
     super.key,
-    required this.side,
-    required this.me,
-    required this.names,
+    required this.name,
+    required this.color,
     required this.count,
     required this.books,
     required this.fresh,
@@ -797,8 +924,8 @@ class _PlayerRow extends StatelessWidget {
     required this.cardW,
   });
 
-  final Side side, me;
-  final (String, String) names;
+  final String name;
+  final Color color;
   final int count, fresh;
   final List<int> books;
   final double cardW, pop;
@@ -807,10 +934,9 @@ class _PlayerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = count.clamp(0, 9);
     final step = cardW * 0.34;
-    final name = side == Side.first ? names.$1 : names.$2;
     return Row(
       children: [
-        _Tag(side: side, me: me, names: names, size: 26),
+        _Tag(name: name, color: color, size: 26),
         const SizedBox(width: 8),
         Text(
           name,
@@ -853,6 +979,207 @@ class _PlayerRow extends StatelessWidget {
           child: _Chips(books: books, fresh: fresh, pop: pop, end: true),
         ),
       ],
+    );
+  }
+}
+
+/// The other seats of a game of three or more, as a grid of [children]
+/// sized to fit: up to five across on a wide table, three on a phone.
+class _Seats extends StatelessWidget {
+  const _Seats({required this.children});
+
+  final List<Widget> children;
+
+  static const _gap = 6.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final n = children.length;
+      final most = (box.maxWidth / 100).floor().clamp(2, 5);
+      final rows = (n / most).ceil();
+      final across = (n / rows).ceil();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var r = 0; r < rows; r++)
+            Padding(
+              padding: EdgeInsets.only(top: r == 0 ? 0 : _gap),
+              child: Row(
+                children: [
+                  for (var c = 0; c < across; c++) ...[
+                    if (c > 0) const SizedBox(width: _gap),
+                    Expanded(
+                      child: r * across + c < n
+                          ? children[r * across + c]
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Another player in a game of three or more: their name in their seat
+/// [color], card backs with the count and their books. [turn] lights the
+/// seat up; [out] fades it; [selected] marks the player I'm about to ask, and
+/// [onTap] (when I may ask them) picks them.
+class _SeatTile extends StatelessWidget {
+  const _SeatTile({
+    super.key,
+    required this.name,
+    required this.color,
+    required this.count,
+    required this.books,
+    required this.fresh,
+    required this.turn,
+    required this.out,
+    required this.selected,
+    this.onTap,
+  });
+
+  final String name;
+  final Color color;
+  final int count, books;
+  final bool fresh, turn, out, selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const small = TextStyle(
+      color: _Pal.muted,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      height: 1,
+    );
+    final tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      height: 50,
+      padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: selected ? color.withValues(alpha: 0.24) : _Pal.strip,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selected || turn ? color : _Pal.stripEdge,
+          width: selected ? 2.5 : (turn ? 1.5 : 1),
+        ),
+        boxShadow: [
+          if (turn)
+            BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 10),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              SizedBox.square(
+                dimension: 9,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+              if (turn) Icon(Icons.play_arrow_rounded, size: 14, color: color),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: out
+                      ? const Text('Out', style: small)
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const _CardBack(width: 12),
+                            const SizedBox(width: 4),
+                            Text('$count', style: small),
+                          ],
+                        ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // A tiny stack of books, glowing when one just landed.
+                      Container(
+                        width: 11,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: _Pal.paper,
+                          borderRadius: BorderRadius.circular(2.5),
+                          boxShadow: [
+                            const BoxShadow(
+                              color: _Pal.paperEdge,
+                              offset: Offset(1.5, 1.5),
+                            ),
+                            if (fresh)
+                              const BoxShadow(color: _Pal.gold, blurRadius: 10),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '$books',
+                        style: small.copyWith(
+                          color: fresh ? _Pal.gold : _Pal.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      label: [
+        name,
+        if (out) 'out' else count == 1 ? '1 card' : '$count cards',
+        books == 1 ? '1 book' : '$books books',
+        if (turn) 'their turn',
+        if (onTap != null) 'tap to ask',
+      ].join(', '),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Opacity(opacity: out ? 0.4 : 1, child: tile),
+      ),
     );
   }
 }
@@ -928,26 +1255,45 @@ class _Chips extends StatelessWidget {
   }
 }
 
+/// The bottom seat's books; [color] (games of three or more) marks the seat
+/// with its colour, and [out] fades it.
 class _MyBooks extends StatelessWidget {
   const _MyBooks({
     required this.label,
     required this.books,
     required this.fresh,
     required this.pop,
+    this.color,
+    this.out = false,
   });
 
   final String label;
   final List<int> books;
   final int fresh;
   final double pop;
+  final Color? color;
+  final bool out;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 36,
     child: Row(
       children: [
+        if (color case final c?) ...[
+          SizedBox.square(
+            dimension: 10,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
         Text(
-          books.isEmpty ? '$label: none yet' : label,
+          out
+              ? '$label (out)'
+              : books.isEmpty
+              ? '$label: none yet'
+              : label,
           style: const TextStyle(
             color: _Pal.muted,
             fontSize: 13,
@@ -1048,13 +1394,15 @@ class _LogStrip extends StatelessWidget {
     required this.total,
     required this.me,
     required this.names,
+    required this.colours,
     required this.onTap,
   });
 
   final List<GoFishEvent> events;
   final int total;
-  final Side me;
-  final (String, String) names;
+  final int me;
+  final List<String> names;
+  final List<Color> colours;
   final VoidCallback onTap;
 
   @override
@@ -1097,9 +1445,8 @@ class _LogStrip extends StatelessWidget {
                             Row(
                               children: [
                                 _Tag(
-                                  side: lines[i].asker,
-                                  me: me,
-                                  names: names,
+                                  name: names[lines[i].asker],
+                                  color: colours[lines[i].asker],
                                 ),
                                 const SizedBox(width: 7),
                                 Expanded(
@@ -1361,7 +1708,7 @@ class _Thumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (a, b) = board.scores;
+    final scores = board.seatScores.join('–');
     return LayoutBuilder(
       builder: (context, box) {
         final w = (box.maxHeight / 2.2).clamp(16.0, 60.0);
@@ -1379,12 +1726,17 @@ class _Thumbnail extends StatelessWidget {
                 ),
               ],
             ),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text('$a–$b', style: theme.textTheme.titleLarge),
-                Text('books', style: theme.textTheme.bodySmall),
-              ],
+            Flexible(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(scores, style: theme.textTheme.titleLarge),
+                  ),
+                  Text('books', style: theme.textTheme.bodySmall),
+                ],
+              ),
             ),
           ],
         );

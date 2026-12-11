@@ -58,7 +58,7 @@ String fingerprint(GameState g) {
     g.drawOfferedBy,
     g.inert,
     g.startedSeq,
-    b.toMove,
+    b.seat,
     squares,
   ].join('|');
 }

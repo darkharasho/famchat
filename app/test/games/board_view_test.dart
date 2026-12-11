@@ -26,7 +26,19 @@ GoFishEvent _ev({
   int? drawn,
   bool again = false,
   List<(Side, int)> booked = const [],
-}) => GoFishEvent(asker, rank, given, drawn, again, booked);
+}) => GoFishEvent(
+  asker.index,
+  rank,
+  given,
+  drawn,
+  again,
+  [for (final (s, r) in booked) (s.index, r)],
+  from: asker.other.index,
+);
+
+/// A two-player Go Fish log line, seen by [viewer] with (first, second) [names].
+String _log(GoFishEvent e, Side viewer, (String, String) names) =>
+    goFishLog(e, viewer.index, [names.$1, names.$2]);
 
 /// Any Go Fish card face (`card-<n>` key).
 final _anyCardFace = find.byWidgetPredicate(
@@ -60,12 +72,12 @@ void main() {
   }) => host(
     BoardView(
       board: board,
-      mySide: mySide,
+      mySeat: mySide?.index,
       onPlay: played.add,
       enabled: enabled,
       thumbnail: thumbnail,
-      initials: initials,
-      names: names,
+      initials: initials == null ? null : [initials.$1, initials.$2],
+      names: names == null ? null : [names.$1, names.$2],
     ),
   );
 
@@ -84,24 +96,24 @@ void main() {
     });
 
     test('log lines', () {
-      expect(goFishLog(_ev(asker: mom, rank: 7, given: 2), you, names), 'Mom asked for 7s — you gave 2');
-      expect(goFishLog(_ev(asker: you, rank: 7, given: 1, again: true), you, names), 'You asked for 7s — Mom gave 1');
+      expect(_log(_ev(asker: mom, rank: 7, given: 2), you, names), 'Mom asked for 7s — you gave 2');
+      expect(_log(_ev(asker: you, rank: 7, given: 1, again: true), you, names), 'You asked for 7s — Mom gave 1');
       expect(
-        goFishLog(_ev(asker: you, rank: 13, drawn: _c(4, 0)), you, names),
+        _log(_ev(asker: you, rank: 13, drawn: _c(4, 0)), you, names),
         'You asked for Kings — Go fish. You drew a 4',
       );
-      expect(goFishLog(_ev(asker: mom, rank: 13, drawn: _c(4, 0)), you, names), 'Mom asked for Kings — Go fish');
+      expect(_log(_ev(asker: mom, rank: 13, drawn: _c(4, 0)), you, names), 'Mom asked for Kings — Go fish');
       expect(
-        goFishLog(_ev(asker: mom, rank: 13, drawn: _c(13, 1), again: true), you, names),
+        _log(_ev(asker: mom, rank: 13, drawn: _c(13, 1), again: true), you, names),
         'Mom asked for Kings — Go fish. Mom drew a King and goes again',
       );
       expect(
-        goFishLog(_ev(asker: you, rank: 1, drawn: _c(1, 1), again: true), you, names),
+        _log(_ev(asker: you, rank: 1, drawn: _c(1, 1), again: true), you, names),
         'You asked for Aces — Go fish. You drew an Ace and go again',
       );
-      expect(goFishLog(_ev(asker: you, rank: 5), you, names), 'You asked for 5s — Go fish');
+      expect(_log(_ev(asker: you, rank: 5), you, names), 'You asked for 5s — Go fish');
       expect(
-        goFishLog(_ev(asker: mom, rank: 5, given: 3, again: true, booked: [(mom, 5)]), you, names),
+        _log(_ev(asker: mom, rank: 5, given: 3, again: true, booked: [(mom, 5)]), you, names),
         'Mom asked for 5s — you gave 3. Mom made a book of 5s',
       );
     });
@@ -223,7 +235,7 @@ void main() {
         if (b.toMove == mom) b = b.play({'rank': GoFishBoard.rankOf(b.hand(mom).first)})! as GoFishBoard;
       }
       await tester.pumpWidget(view(b, names: names));
-      final lines = [for (final e in b.events) goFishLog(e, you, names)];
+      final lines = [for (final e in b.events) _log(e, you, names)];
       expect(find.text(lines.last), findsOneWidget);
       expect(find.text(lines.first), lines.length > 2 ? findsNothing : findsOneWidget);
       await tester.tap(find.byKey(const Key('gofish-log')));
@@ -462,7 +474,7 @@ void main() {
             dimension: 160,
             child: BoardView(
               board: ChessBoard.fromFen('8/P7/8/8/8/8/8/k6K w - - 0 1'),
-              mySide: Side.first,
+              mySeat: 0,
               onPlay: played.add,
             ),
           ),
@@ -793,7 +805,7 @@ void main() {
             height: 300,
             child: BoardView(
               board: initialBoard(GameType.dotsandboxes).play({'line': 3})!,
-              mySide: Side.second,
+              mySeat: 1,
               onPlay: played.add,
             ),
           ),

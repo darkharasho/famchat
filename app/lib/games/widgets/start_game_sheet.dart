@@ -11,8 +11,10 @@ import '../rules.dart';
 import 'game_bar.dart' show gameGlyph;
 import 'game_screen.dart';
 
-/// Asks which game to start in direct chat [chatId], starts it with me first
-/// and opens the board. With a game unfinished it offers to open that one.
+/// Asks which game to start in chat [chatId], starts it with me first and
+/// opens the board. In a group chat only the games for more than two are
+/// offered, and everyone in the group plays. With a game unfinished it offers
+/// to open that one.
 Future<void> showStartGameSheet(BuildContext context, String chatId) async {
   final choice = await showModalBottomSheet<Object>(
     context: context,
@@ -29,16 +31,26 @@ Future<void> showStartGameSheet(BuildContext context, String chatId) async {
   final sync = container.read(chatSyncProvider);
   final me = container.read(myUserIdProvider);
   if (sync == null || me == null || choice is! StartChoice) return;
+  final group = container.read(chatProvider(chatId)).value?.kind == 'group';
+  final members = container.read(membersProvider(chatId)).value ?? const [];
   final id = await sync.startGame(
     chatId,
     choice.type,
     first: me,
+    players: group ? groupSeats(me, [for (final m in members) m.userId]) : null,
     optionalJumps: choice.optionalJumps,
     wholeDeck: choice.wholeDeck,
     twosBeatAces: choice.twosBeatAces,
   );
   if (context.mounted) unawaited(openGame(context, chatId, id));
 }
+
+/// A group game's seats: [me] first, then the other [memberIds] in order.
+List<String> groupSeats(String me, List<String> memberIds) => [
+  me,
+  for (final m in memberIds)
+    if (m != me) m,
+];
 
 /// A game to start, with its house rules.
 class StartChoice {
@@ -87,6 +99,11 @@ class _StartGameSheetState extends ConsumerState<StartGameSheet> {
     final chatId = widget.chatId;
     final theme = Theme.of(context);
     final games = ref.watch(gamesProvider(chatId));
+    final group =
+        ref.watch(chatProvider(chatId).select((c) => c.value?.kind)) == 'group';
+    final seats = ref.watch(
+      membersProvider(chatId).select((m) => m.value?.length ?? 0),
+    );
 
     Widget busy(GameState active) => Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -133,7 +150,15 @@ class _StartGameSheetState extends ConsumerState<StartGameSheet> {
         ),
       ),
       title: Text(t.title),
-      subtitle: t.long
+      subtitle: group
+          ? Text(
+              seats > t.maxPlayers
+                  ? 'Up to ${t.maxPlayers} players'
+                  : t.long
+                  ? 'Everyone plays · a long game, played over days'
+                  : 'Everyone plays',
+            )
+          : t.long
           ? const Text('A long game, played over days')
           : t == GameType.war
           ? Column(
@@ -200,7 +225,8 @@ class _StartGameSheetState extends ConsumerState<StartGameSheet> {
       return [
         if (active != null) busy(active),
         for (final t in GameType.values)
-          if (t.long == long) tile(t, active == null),
+          if (t.long == long && (!group || t.group))
+            tile(t, active == null && (!group || seats <= t.maxPlayers)),
       ];
     }
 

@@ -4,18 +4,20 @@ import '../dots_and_boxes.dart';
 import '../rules.dart';
 import 'board_parts.dart';
 
-/// Dots and Boxes: 5x5 dots on a flat board. Drawn lines take the drawer's
-/// colour (red-ish for the first player, blue-ish for the second), claimed
-/// boxes are filled with the owner's colour and initial, and the last line is
+/// Dots and Boxes: 5x5 dots (6x6 with three or more players) on a flat
+/// board. Drawn lines take the drawer's seat colour (red for the first player,
+/// blue for the second, then green, amber, purple and teal), claimed boxes are
+/// filled with the owner's colour and initial, and the last line is
 /// highlighted. Each undrawn line has an invisible diamond-shaped tap target,
 /// so a tap anywhere in a box picks its nearest side. Each player's name and
-/// score sit above the board (not in thumbnails). A new line draws itself
-/// from dot to dot, and any box it closes pops in after it.
+/// score sit above the board (not in thumbnails); with three or more, the
+/// seat to move is outlined and seats that resigned are faded. A new line
+/// draws itself from dot to dot, and any box it closes pops in after it.
 class DotsAndBoxesView extends StatefulWidget {
   const DotsAndBoxesView({
     super.key,
     required this.board,
-    required this.mySide,
+    required this.mySeat,
     required this.onPlay,
     required this.interactive,
     required this.thumbnail,
@@ -24,55 +26,51 @@ class DotsAndBoxesView extends StatefulWidget {
   });
 
   final DotsAndBoxesBoard board;
-  final Side? mySide;
+
+  /// My seat, or null for spectators.
+  final int? mySeat;
   final void Function(Map<String, Object?> move) onPlay;
   final bool interactive, thumbnail;
 
-  /// (first player's, second player's) initial, shown in claimed boxes.
-  final (String, String)? initials;
+  /// Each seat's initial, shown in claimed boxes.
+  final List<String>? initials;
 
-  /// (first, second) players' display names for the scores, or null.
-  final (String, String)? names;
+  /// Each seat's display name ("You" for the viewer) for the scores, or null.
+  final List<String>? names;
 
-  static Color sideColor(BuildContext context, Side side) {
-    final dark = Theme.of(context).colorScheme.brightness == Brightness.dark;
-    if (side == Side.first) {
-      return dark ? const Color(0xFFFF6B7F) : const Color(0xFFD9363E);
-    }
-    return dark ? const Color(0xFF6FA8FF) : const Color(0xFF2F6FDE);
-  }
+  /// A two-player side's colour: its seat's.
+  static Color sideColor(BuildContext context, Side side) =>
+      seatColor(context, side.index);
 
-  static String _colour(Side side) => side == Side.first ? 'red' : 'blue';
-
-  static const _n = DotsAndBoxesBoard.size;
-  static const _h = DotsAndBoxesBoard.horizontalCount;
-
-  /// The two end dots of [line] as (row, col) in dot coordinates.
-  static ((int, int), (int, int)) _ends(int line) {
-    if (line < _h) {
-      final r = line ~/ _n, c = line % _n;
+  /// The two end dots of [line] on a board [n] boxes wide, as (row, col) in
+  /// dot coordinates.
+  static ((int, int), (int, int)) _ends(int line, int n) {
+    final h = (n + 1) * n;
+    if (line < h) {
+      final r = line ~/ n, c = line % n;
       return ((r, c), (r, c + 1));
     }
-    final v = line - _h;
-    final r = v ~/ (_n + 1), c = v % (_n + 1);
+    final v = line - h;
+    final r = v ~/ (n + 1), c = v % (n + 1);
     return ((r, c), (r + 1, c));
   }
 
-  /// [line] as a box edge, e.g. "top edge of box 1" (boxes numbered from 1,
-  /// row by row); an edge shared by two boxes is named from the lower or
-  /// right one.
-  static String lineName(int line) {
-    if (line < _h) {
-      final r = line ~/ _n, c = line % _n;
-      return r < _n
-          ? 'top edge of box ${r * _n + c + 1}'
-          : 'bottom edge of box ${(r - 1) * _n + c + 1}';
+  /// [line] as a box edge on a board [n] boxes wide, e.g. "top edge of box
+  /// 1" (boxes numbered from 1, row by row); an edge shared by two boxes is
+  /// named from the lower or right one.
+  static String lineName(int line, [int n = 4]) {
+    final h = (n + 1) * n;
+    if (line < h) {
+      final r = line ~/ n, c = line % n;
+      return r < n
+          ? 'top edge of box ${r * n + c + 1}'
+          : 'bottom edge of box ${(r - 1) * n + c + 1}';
     }
-    final v = line - _h;
-    final r = v ~/ (_n + 1), c = v % (_n + 1);
-    return c < _n
-        ? 'left edge of box ${r * _n + c + 1}'
-        : 'right edge of box ${r * _n + c}';
+    final v = line - h;
+    final r = v ~/ (n + 1), c = v % (n + 1);
+    return c < n
+        ? 'left edge of box ${r * n + c + 1}'
+        : 'right edge of box ${r * n + c}';
   }
 
   @override
@@ -80,8 +78,6 @@ class DotsAndBoxesView extends StatefulWidget {
 }
 
 class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
-  static const _n = DotsAndBoxesView._n;
-
   /// The line drawing in and the boxes it closed.
   int? _line;
   Set<int> _boxes = const {};
@@ -90,13 +86,14 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
   void didUpdateWidget(DotsAndBoxesView old) {
     super.didUpdateWidget(old);
     final a = old.board, b = widget.board, l = b.lastLine;
-    if (widget.thumbnail || l == null || a.drawn(l) || !b.drawn(l)) return;
-    for (var i = 0; i < DotsAndBoxesBoard.lineCount; i++) {
+    if (widget.thumbnail || l == null || a.players != b.players) return;
+    if (a.drawn(l) || !b.drawn(l)) return;
+    for (var i = 0; i < b.lineCount; i++) {
       if (i != l && a.drawn(i) != b.drawn(i)) return;
     }
     _line = l;
     _boxes = {
-      for (var x = 0; x < DotsAndBoxesBoard.boxCount; x++)
+      for (var x = 0; x < b.boxCount; x++)
         if (a.owner(x) == null && b.owner(x) != null) x,
     };
     playMove(_boxes.isEmpty ? 320 : 820);
@@ -104,11 +101,10 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
 
   double get _drawEnd => _boxes.isEmpty ? 1 : 0.36;
 
-  String? _initial(Side side) {
+  String? _initial(int seat) {
     final i = widget.initials;
-    if (i == null || widget.thumbnail) return null;
-    final s = side == Side.first ? i.$1 : i.$2;
-    return s.isEmpty ? null : s;
+    if (i == null || widget.thumbnail || seat >= i.length) return null;
+    return i[seat].isEmpty ? null : i[seat];
   }
 
   @override
@@ -119,16 +115,18 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
 
   Widget _build(BuildContext context) {
     final board = widget.board, thumbnail = widget.thumbnail;
+    final n = board.size;
     final colors = BoardColors.of(context);
     final scheme = Theme.of(context).colorScheme;
     final canPlay =
         widget.interactive &&
         board.outcome == null &&
-        board.toMove == widget.mySide &&
+        board.seat == widget.mySeat &&
         !moving;
     final animating = moving;
-    final first = DotsAndBoxesView.sideColor(context, Side.first);
-    final second = DotsAndBoxesView.sideColor(context, Side.second);
+    final seatColors = [
+      for (var i = 0; i < board.players; i++) seatColor(context, i),
+    ];
     final grid = AspectRatio(
       aspectRatio: 1,
       child: ClipRRect(
@@ -138,23 +136,20 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
           child: LayoutBuilder(
             builder: (context, box) {
               final side = box.biggest.shortestSide;
-              final margin = side * 0.08;
-              final cell = (side - 2 * margin) / _n;
+              final margin = side * (n > 4 ? 0.07 : 0.08);
+              final cell = (side - 2 * margin) / n;
               Offset dot(int r, int c) =>
                   Offset(margin + c * cell, margin + r * cell);
               return Stack(
                 children: [
-                  for (var b = 0; b < DotsAndBoxesBoard.boxCount; b++)
+                  for (var b = 0; b < board.boxCount; b++)
                     if (board.owner(b) case final owner?)
                       Positioned(
-                        left: dot(b ~/ _n, b % _n).dx,
-                        top: dot(b ~/ _n, b % _n).dy,
+                        left: dot(b ~/ n, b % n).dx,
+                        top: dot(b ~/ n, b % n).dy,
                         width: cell,
                         height: cell,
-                        child: _pop(
-                          b,
-                          _box(context, owner, cell, first, second),
-                        ),
+                        child: _pop(b, _box(owner, cell, seatColors[owner])),
                       ),
                   Positioned.fill(
                     child: CustomPaint(
@@ -162,8 +157,7 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
                         board: board,
                         dot: dot,
                         cell: cell,
-                        first: first,
-                        second: second,
+                        seatColors: seatColors,
                         neutral: scheme.onSurface.withValues(alpha: 0.7),
                         guide: colors.target.withValues(
                           alpha: colors.target.a * 0.5,
@@ -176,7 +170,7 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
                       ),
                     ),
                   ),
-                  for (var l = 0; l < DotsAndBoxesBoard.lineCount; l++)
+                  for (var l = 0; l < board.lineCount; l++)
                     _target(l, dot, cell, canPlay),
                 ],
               );
@@ -186,30 +180,40 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
       ),
     );
     if (thumbnail) return grid;
-    final (a, b) = board.scores;
+    final scores = board.seatScores;
+    final names = widget.names;
+    final Widget header;
+    if (board.players == 2) {
+      final seat = widget.mySeat;
+      header = ScoreRow(
+        mySide: seat == null || seat > 1 ? null : Side.values[seat],
+        names: names == null || names.length < 2 ? null : (names[0], names[1]),
+        swatch: (side) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: seatColors[side.index],
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+        score: (side) => scores[side.index],
+        describe: (side, name) {
+          final n = scores[side.index];
+          final what =
+              '$n ${n == 1 ? 'box' : 'boxes'}, '
+              '${seatColourName(side.index)}';
+          return name == null ? what : '$name: $what';
+        },
+      );
+    } else {
+      header = _SeatRow(
+        board: board,
+        names: names,
+        mySeat: widget.mySeat,
+        seatColors: seatColors,
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        ScoreRow(
-          mySide: widget.mySide,
-          names: widget.names,
-          swatch: (side) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: side == Side.first ? first : second,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          score: (side) => side == Side.first ? a : b,
-          describe: (side, name) {
-            final n = side == Side.first ? a : b;
-            final what =
-                '$n ${n == 1 ? 'box' : 'boxes'}, '
-                '${DotsAndBoxesView._colour(side)}';
-            return name == null ? what : '$name: $what';
-          },
-        ),
-        Flexible(child: grid),
-      ],
+      children: [header, Flexible(child: grid)],
     );
   }
 
@@ -224,14 +228,7 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
     );
   }
 
-  Widget _box(
-    BuildContext context,
-    Side owner,
-    double cell,
-    Color first,
-    Color second,
-  ) {
-    final color = owner == Side.first ? first : second;
+  Widget _box(int owner, double cell, Color color) {
     final initial = _initial(owner);
     return Padding(
       padding: EdgeInsets.all(cell * 0.06),
@@ -265,8 +262,8 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
     double cell,
     bool canPlay,
   ) {
-    final ((r1, c1), (r2, c2)) = DotsAndBoxesView._ends(line);
     final board = widget.board;
+    final ((r1, c1), (r2, c2)) = DotsAndBoxesView._ends(line, board.size);
     final mid = (dot(r1, c1) + dot(r2, c2)) / 2;
     final playable =
         canPlay && !board.drawn(line) && board.play({'line': line}) != null;
@@ -277,7 +274,8 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
       height: cell,
       child: Semantics(
         label:
-            '${DotsAndBoxesView.lineName(line)}, ${board.drawn(line) ? 'drawn' : 'not drawn'}',
+            '${DotsAndBoxesView.lineName(line, board.size)}, '
+            '${board.drawn(line) ? 'drawn' : 'not drawn'}',
         button: playable,
         excludeSemantics: true,
         child: ClipPath(
@@ -287,6 +285,115 @@ class _DotsAndBoxesViewState extends MoveMotionState<DotsAndBoxesView> {
             behavior: HitTestBehavior.opaque,
             onTap: playable ? () => widget.onPlay({'line': line}) : null,
             child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Every seat of a game for three or more in seat order: colour, name and
+/// boxes, wrapping onto more lines when needed. The seat to move is outlined
+/// in its colour; seats that resigned are faded and struck through.
+class _SeatRow extends StatelessWidget {
+  const _SeatRow({
+    required this.board,
+    required this.names,
+    required this.mySeat,
+    required this.seatColors,
+  });
+
+  final DotsAndBoxesBoard board;
+  final List<String>? names;
+  final int? mySeat;
+  final List<Color> seatColors;
+
+  String _name(int seat) {
+    final n = names;
+    final s = n != null && seat < n.length ? n[seat].split(' ').first : '';
+    if (s.isNotEmpty) return s;
+    final c = seatColourName(seat);
+    return '${c[0].toUpperCase()}${c.substring(1)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scores = board.seatScores;
+    final live = board.outcome == null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (var i = 0; i < board.players; i++)
+            _entry(theme, i, scores[i], live && board.seat == i),
+        ],
+      ),
+    );
+  }
+
+  Widget _entry(ThemeData theme, int i, int score, bool toMove) {
+    final out = board.isOut(i);
+    return Opacity(
+      opacity: out ? 0.4 : 1,
+      child: Semantics(
+        label: [
+          '${_name(i)}: $score ${score == 1 ? 'box' : 'boxes'}',
+          seatColourName(i),
+          if (toMove) 'to move',
+          if (out) 'out',
+        ].join(', '),
+        excludeSemantics: true,
+        child: DecoratedBox(
+          key: Key('seat-$i'),
+          decoration: BoxDecoration(
+            color: toMove ? seatColors[i].withValues(alpha: 0.14) : null,
+            border: Border.all(
+              color: toMove ? seatColors[i] : const Color(0x00000000),
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: seatColors[i],
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 88),
+                  child: Text(
+                    _name(i),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: i == mySeat ? FontWeight.w700 : null,
+                      decoration: out ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '$score',
+                  key: Key('count-seat-$i'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -314,8 +421,7 @@ class _LinesPainter extends CustomPainter {
     required this.board,
     required this.dot,
     required this.cell,
-    required this.first,
-    required this.second,
+    required this.seatColors,
     required this.neutral,
     required this.guide,
     required this.highlight,
@@ -328,7 +434,10 @@ class _LinesPainter extends CustomPainter {
   final DotsAndBoxesBoard board;
   final Offset Function(int r, int c) dot;
   final double cell;
-  final Color first, second, neutral, guide, highlight, dots;
+
+  /// Each seat's colour, for the lines it drew.
+  final List<Color> seatColors;
+  final Color neutral, guide, highlight, dots;
   final bool thumbnail;
 
   /// The line drawing in, [progress] of the way from its first dot.
@@ -343,8 +452,9 @@ class _LinesPainter extends CustomPainter {
       ..strokeWidth = w
       ..strokeCap = StrokeCap.round;
     final last = board.lastLine;
-    for (var l = 0; l < DotsAndBoxesBoard.lineCount; l++) {
-      final ((r1, c1), (r2, c2)) = DotsAndBoxesView._ends(l);
+    final n = board.size;
+    for (var l = 0; l < board.lineCount; l++) {
+      final ((r1, c1), (r2, c2)) = DotsAndBoxesView._ends(l, n);
       final a = dot(r1, c1);
       var b = dot(r2, c2);
       if (!board.drawn(l) || l == drawing) {
@@ -359,27 +469,31 @@ class _LinesPainter extends CustomPainter {
           stroke(highlight.withValues(alpha: 0.45), width * 2.6),
         );
       }
-      final color = switch (board.drawer(l)) {
-        Side.first => first,
-        Side.second => second,
-        null => neutral,
-      };
+      final drawer = board.drawer(l);
+      final color = drawer == null ? neutral : seatColors[drawer];
       canvas.drawLine(a, b, stroke(color, width));
     }
     final dotPaint = Paint()..color = dots;
-    for (var r = 0; r <= DotsAndBoxesBoard.size; r++) {
-      for (var c = 0; c <= DotsAndBoxesBoard.size; c++) {
+    for (var r = 0; r <= n; r++) {
+      for (var c = 0; c <= n; c++) {
         canvas.drawCircle(dot(r, c), width * 1.05, dotPaint);
       }
     }
+  }
+
+  bool _sameColors(List<Color> a, List<Color> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   @override
   bool shouldRepaint(_LinesPainter old) =>
       old.board != board ||
       old.cell != cell ||
-      old.first != first ||
-      old.second != second ||
+      !_sameColors(old.seatColors, seatColors) ||
       old.neutral != neutral ||
       old.guide != guide ||
       old.highlight != highlight ||

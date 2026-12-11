@@ -63,11 +63,12 @@ class _Motion {
 
   static const none = _Motion({}, Duration.zero, Duration.zero, {});
 
-  final Map<Side, List<_Leg>> legs;
+  /// Per seat, its token's legs.
+  final Map<int, List<_Leg>> legs;
   final Duration card, arrival;
 
-  /// Per player, each change to their cash and when it shows.
-  final Map<Side, List<(Duration, int)>> money;
+  /// Per seat, each change to their cash and when it shows.
+  final Map<int, List<(Duration, int)>> money;
 }
 
 bool _sameEvent(LandlordEvent a, LandlordEvent b) =>
@@ -108,7 +109,7 @@ int? _cardTarget(LandlordCard c, int at) {
 }
 
 /// Each player's cash change from [e]: who gains and who pays.
-Iterable<(Side, int)> _cashOf(LandlordEvent e) sync* {
+Iterable<(int, int)> _cashOf(LandlordEvent e) sync* {
   final n = e.amount ?? 0;
   if (n == 0) return;
   switch (e.kind) {
@@ -145,14 +146,15 @@ const _moneyGap = Duration(milliseconds: 1000);
 /// Start's salary as the token passes it, rent or tax as it lands.
 _Motion _plan(LandlordBoard before, LandlordBoard now) {
   final events = _newEvents(before, now);
-  final at = {for (final p in Side.values) p: before.position(p)};
-  final legs = <Side, List<_Leg>>{};
-  final money = <Side, List<(Duration, int)>>{};
+  final seats = [for (var p = 0; p < now.players && p < before.players; p++) p];
+  final at = {for (final p in seats) p: before.positionOf(p)};
+  final legs = <int, List<_Leg>>{};
+  final money = <int, List<(Duration, int)>>{};
   final legFrom = Map<_Leg, int>.identity();
   var t = Duration.zero;
   var card = Duration.zero;
 
-  void go(Side p, int to, {bool glide = false, bool backwards = false}) {
+  void go(int p, int to, {bool glide = false, bool backwards = false}) {
     final leg = _Leg(to, t, glide: glide, back: backwards);
     if (leg.stepsFrom(at[p]!) == 0) return;
     (legs[p] ??= []).add(leg);
@@ -161,7 +163,7 @@ _Motion _plan(LandlordBoard before, LandlordBoard now) {
     at[p] = to;
   }
 
-  void pay(Side p, int n, Duration when) {
+  void pay(int p, int n, Duration when) {
     final list = money[p] ??= [];
     if (list.isNotEmpty && when < list.last.$1 + _moneyGap) when = list.last.$1 + _moneyGap;
     list.add((when, n));
@@ -172,7 +174,7 @@ _Motion _plan(LandlordBoard before, LandlordBoard now) {
     switch (e.kind) {
       case LandlordEventKind.rolled:
         t = _tumble;
-        if (e.space != null && !(before.inJail(p) && e.space == 10)) go(p, e.space!);
+        if (e.space != null && !(before.inJailOf(p) && e.space == 10)) go(p, e.space!);
       case LandlordEventKind.leftJail:
         t = _tumble;
         final d = e.dice!;
@@ -202,10 +204,10 @@ _Motion _plan(LandlordBoard before, LandlordBoard now) {
     }
   }
   // Anything the log doesn't explain (a trade's cash) lands at the end.
-  for (final p in Side.values) {
-    if (at[p] != now.position(p)) go(p, now.position(p));
+  for (final p in seats) {
+    if (at[p] != now.positionOf(p)) go(p, now.positionOf(p));
     final explained = (money[p] ?? const []).fold<int>(0, (sum, c) => sum + c.$2);
-    final rest = now.cash(p) - before.cash(p) - explained;
+    final rest = now.cashOf(p) - before.cashOf(p) - explained;
     if (rest != 0) pay(p, rest, t);
   }
   return _Motion(legs, card, t, money);
@@ -224,9 +226,11 @@ double _tokenSize(double u) => u * 0.4;
 
 /// Where token [k] of [count] on space [i] sits, in board pixels: under the
 /// name on corners and side spaces, on the outer half of top and bottom ones.
+/// Three or more share the space in a small grid.
 Offset _tokenCentre(int i, int k, int count, _Ring ring) {
   var r = ring.rect(i);
   final two = count == 2;
+  if (count > 2 && i % 10 == 0) return _crowdCentre(i, k, count, r);
   if (i % 10 == 0) return Alignment(two ? (k == 0 ? -0.35 : 0.35) : 0, 0.7).withinRect(r);
   final s = landlordSpaces[i];
   final dir = _inward(i);
@@ -239,10 +243,30 @@ Offset _tokenCentre(int i, int k, int count, _Ring ring) {
       AxisDirection.right => Rect.fromLTRB(r.left, r.top, r.right - r.width * 0.26, r.bottom),
     };
   }
+  if (count > 2) return _crowdCentre(i, k, count, r);
   final outer = _outerOf(dir);
   final vertical = dir == AxisDirection.up || dir == AxisDirection.down;
   final a = vertical ? Alignment(two ? (k == 0 ? -0.5 : 0.5) : 0, 0.55 * outer.y) : Alignment(-0.6 * outer.x + (two ? (k == 0 ? -0.3 : 0.3) : 0), 0.55);
   return a.withinRect(r);
+}
+
+/// Token [k] of [count] (three to six) on space [i], within [r] (the space
+/// less its colour band): a small grid, three a row across corners and side
+/// spaces, two across the narrow top and bottom ones (on their outer half).
+Offset _crowdCentre(int i, int k, int count, Rect r) {
+  final dir = _inward(i);
+  final vertical = dir == AxisDirection.up || dir == AxisDirection.down;
+  final corner = i % 10 == 0;
+  final cols = min(count, corner || !vertical ? 3 : 2);
+  final rows = (count + cols - 1) ~/ cols;
+  final col = k % cols, row = k ~/ cols;
+  double spread(int j, int n, double w) => n == 1 ? 0 : -w + 2 * w * j / (n - 1);
+  if (corner) return Alignment(spread(col, cols, 0.55), 0.5 + spread(row, rows, 0.25)).withinRect(r);
+  if (vertical) {
+    final outer = _outerOf(dir);
+    return Alignment(spread(col, cols, 0.5), outer.y * (0.45 + spread(row, rows, 0.3))).withinRect(r);
+  }
+  return Alignment(spread(col, cols, 0.55), 0.3 + spread(row, rows, 0.35)).withinRect(r);
 }
 
 /// One step of a walk: from space [from] to [to], over [startMs, endMs).
@@ -261,9 +285,9 @@ class _Step {
 /// per space with a little arc (quicker when running a long way), or one
 /// high glide for the jump to jail.
 class _Walker extends StatefulWidget {
-  const _Walker({super.key, required this.side, required this.target, required this.legs, required this.centreOf, required this.size});
+  const _Walker({super.key, required this.seat, required this.target, required this.legs, required this.centreOf, required this.size});
 
-  final Side side;
+  final int seat;
   final int target;
 
   /// This move's legs, or empty when the token didn't move.
@@ -351,7 +375,7 @@ class _WalkerState extends State<_Walker> with SingleTickerProviderStateMixin {
     final d = widget.size;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: landlordTokenColor(context, widget.side),
+        color: landlordTokenColor(context, widget.seat),
         shape: BoxShape.circle,
         border: Border.all(color: _Palette.paper, width: d * 0.1),
         boxShadow: [BoxShadow(color: const Color(0x66000000), blurRadius: 2 + lift * 0.35, offset: Offset(0, 1 + lift * 0.45))],
@@ -682,9 +706,12 @@ LandlordEvent? _drawnThisTurn(LandlordBoard b) {
 
 /// A Luck or Family Fund card, face up.
 class _CardFace extends StatelessWidget {
-  const _CardFace({required this.card});
+  const _CardFace({required this.card, required this.players});
 
   final LandlordCard card;
+
+  /// How many play: with more than two, "the other player" reads "each player".
+  final int players;
 
   @override
   Widget build(BuildContext context) {
@@ -717,7 +744,7 @@ class _CardFace extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            card.text,
+            card.textFor(players),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(color: _Palette.ink, fontWeight: FontWeight.w600, height: 1.25),
           ),

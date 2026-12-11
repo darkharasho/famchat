@@ -24,7 +24,7 @@ void main() {
     expect(b.phase, LandlordPhase.debt);
     expect(b.toMove, first);
     expect(b.debts.single.amount, 200);
-    expect(b.debts.single.creditor, second);
+    expect(b.debts.single.creditor, second.index);
     expect(b.events.last.kind, LandlordEventKind.owes);
     expect(b.events.last.space, 39);
     expect(b.events.where((e) => e.kind == LandlordEventKind.rent), isEmpty, reason: 'not paid yet');
@@ -50,7 +50,7 @@ void main() {
     expect(b.phase, LandlordPhase.debt);
     expect(b.toMove, second);
     expect(b.events.where((e) => e.kind == LandlordEventKind.collected), isEmpty, reason: 'not paid yet');
-    expect((b.events.last.kind, b.events.last.actor, b.events.last.other), (LandlordEventKind.owes, second, first));
+    expect((b.events.last.kind, b.events.last.actor, b.events.last.other), (LandlordEventKind.owes, second.index, first.index));
     final p = act(b, 'mortgage', {'space': 6});
     expect((p.cash(first), p.cash(second)), (1510, 45));
     expect(p.toMove, first);
@@ -87,7 +87,7 @@ void main() {
     expect(b.outcome?.winner, first);
     expect(b.outcome?.reason, 'bankrupt');
     expect(b.events.last.kind, LandlordEventKind.bankrupt);
-    expect(b.events.last.actor, second);
+    expect(b.events.last.actor, second.index);
     expect(b.play({'a': 'end_turn'}), isNull);
   });
 

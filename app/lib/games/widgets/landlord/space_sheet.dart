@@ -1,10 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../landlord/landlord.dart';
-import '../../rules.dart';
 import 'landlord_log.dart';
 
-String _owner((String, String) names, Side? s) => s == null ? 'The bank' : (s == Side.first ? names.$1 : names.$2);
+String _owner(List<String> names, int? s) => s == null ? 'The bank' : (s < names.length ? names[s] : 'Player ${s + 1}');
 
 /// Space [i]'s card: price, rents, owner and buildings, with Build / Sell /
 /// Mortgage / Unmortgage for the ones [legal] allows me now.
@@ -12,8 +11,8 @@ Future<void> showSpaceSheet(
   BuildContext context,
   LandlordBoard b,
   int i,
-  Side me,
-  (String, String) names,
+  int me,
+  List<String> names,
   bool Function(Map<String, Object?> move) legal,
   void Function(Map<String, Object?> move) onPlay,
 ) {
@@ -42,7 +41,9 @@ class SpaceCard extends StatelessWidget {
 
   final LandlordBoard board;
   final int index;
-  final (String, String) names;
+
+  /// Display names in seat order.
+  final List<String> names;
   final bool Function(Map<String, Object?> move) legal;
   final void Function(Map<String, Object?> move) onPlay;
 
@@ -92,7 +93,7 @@ class SpaceCard extends StatelessWidget {
           Text(
             [
               if (s.price > 0) 'Price ${money(s.price)}',
-              'Owner: ${_owner(names, board.owner(index))}',
+              'Owner: ${_owner(names, board.ownerOf(index))}',
               if (level == 5) 'Hotel' else if (level > 0) '$level house${level == 1 ? '' : 's'}',
               if (board.isMortgaged(index)) 'Mortgaged',
             ].join(' · '),
@@ -127,14 +128,15 @@ class SpaceCard extends StatelessWidget {
   }
 }
 
-/// Both players' properties and cash. Each of mine shows what it can raise
+/// Every player's properties and cash (mine first, then the others in turn
+/// order; players who are out are left off). Each of mine shows what it can raise
 /// (a building's sale, or its mortgage value) with a button to do it there,
 /// when [canAct]; the list keeps up as cash comes in.
 Future<void> showPropertiesSheet(
   BuildContext context,
   LandlordBoard b,
-  Side me,
-  (String, String) names,
+  int me,
+  List<String> names,
   bool Function(Map<String, Object?> move) legal,
   void Function(Map<String, Object?> move) onPlay, {
   bool canAct = false,
@@ -151,11 +153,11 @@ Future<void> showPropertiesSheet(
         /// The quickest way space [i] raises cash now, if any: sell a
         /// building, else mortgage it.
         (String, Map<String, Object?>)? raise(int i) {
-          if (cur.owner(i) != me) return null;
+          if (cur.ownerOf(i) != me) return null;
           final sell = {'a': 'sell', 'space': i};
           final mortgage = {'a': 'mortgage', 'space': i};
           final next = cur.play(sell) as LandlordBoard?;
-          if (next != null) return ('Sell +${money(next.cash(me) - cur.cash(me))}', sell);
+          if (next != null) return ('Sell +${money(next.cashOf(me) - cur.cashOf(me))}', sell);
           if (!cur.isMortgaged(i)) return ('Mortgage +${money(landlordSpaces[i].mortgageValue)}', mortgage);
           return null;
         }
@@ -166,17 +168,20 @@ Future<void> showPropertiesSheet(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
-                for (final p in [me, me.other]) ...[
+                for (final p in [
+                  for (var k = 0; k < cur.players; k++)
+                    if (!cur.isOut((me + k) % cur.players)) (me + k) % cur.players,
+                ]) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                     child: Text(
-                      '${_owner(names, p)} · ${money(cur.cash(p))}'
-                      '${cur.heldCards(p).isEmpty ? '' : ' · ${cur.heldCards(p).length} jail-free card${cur.heldCards(p).length == 1 ? '' : 's'}'}',
+                      '${_owner(names, p)} · ${money(cur.cashOf(p))}'
+                      '${cur.heldCardsOf(p).isEmpty ? '' : ' · ${cur.heldCardsOf(p).length} jail-free card${cur.heldCardsOf(p).length == 1 ? '' : 's'}'}',
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
                   for (var i = 0; i < 40; i++)
-                    if (cur.owner(i) == p)
+                    if (cur.ownerOf(i) == p)
                       ListTile(
                         key: ValueKey('owned-$i'),
                         dense: true,
@@ -208,7 +213,7 @@ Future<void> showPropertiesSheet(
                           showSpaceSheet(context, cur, i, me, names, legal, onPlay);
                         },
                       ),
-                  if (!Iterable.generate(40).any((i) => cur.owner(i) == p))
+                  if (!Iterable.generate(40).any((i) => cur.ownerOf(i) == p))
                     const ListTile(dense: true, title: Text('No properties yet')),
                 ],
               ],

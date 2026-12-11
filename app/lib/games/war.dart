@@ -45,7 +45,7 @@ class WarBattle {
 ///
 /// With [twosBeatAces] (a house rule) a 2 beats an ace; every other card still
 /// loses to the ace, and the 2 still loses to everything else.
-class WarBoard implements Board {
+class WarBoard with TwoSided implements Board {
   WarBoard._(
     List<int> firstDeck,
     List<int> secondDeck,

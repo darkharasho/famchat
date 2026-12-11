@@ -27,7 +27,7 @@ import '../../chat/providers.dart';
 import '../../chat/spelling/providers.dart';
 import '../../chat/spelling/speller.dart';
 import '../../chat/reactions.dart';
-import '../../games/game_state.dart' show GameState, activeGames;
+import '../../games/game_state.dart' show activeGames;
 import '../../games/providers.dart';
 import '../../games/widgets/game_bar.dart';
 import '../../games/widgets/game_card.dart';
@@ -1477,8 +1477,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     _people = group
         ? {for (final m in members) if (m.userId != me && users[m.userId] != null) m.userId: users[m.userId]!.name}
         : const {};
-    _canStartGame = !group && !readOnly && other != null;
-    final active = group ? const <GameState>[] : activeGames(ref.watch(gamesProvider(chatId)));
+    // Group chats play the games for more than two, with everyone at the table.
+    _canStartGame = group ? members.length >= 2 : !readOnly && other != null;
+    final active = activeGames(ref.watch(gamesProvider(chatId)));
     final otherOnline = other != null && online.contains(other);
     final otherSeen = other == null ? null : users[other]?.lastSeenAt;
     final subtitle = group

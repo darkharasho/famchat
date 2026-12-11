@@ -35,6 +35,17 @@ class GameViewer {
   String nameOf(String userId) =>
       userId == me ? 'You' : users[userId]?.name ?? 'Someone';
 
+  /// [nameOf]'s first word ("You", "Mom").
+  String firstNameOf(String userId) => nameOf(userId).split(' ').first;
+
+  /// Who [userId] plays against, for "with …": the other player's name, or
+  /// the others' first names in a game of three or more.
+  String opponentsOf(GameState g, String? userId) {
+    final others = g.othersOf(userId);
+    if (others.length == 1) return nameOf(others.single);
+    return andList([for (final o in others) firstNameOf(o)]);
+  }
+
   /// The first letter of [userId]'s display name (also for me), or empty.
   String initialOf(String userId) {
     final name = users[userId]?.name.trim() ?? '';
@@ -49,8 +60,12 @@ class GameViewer {
     if (g.inert) return 'Game not started';
     final outcome = g.outcome;
     if (outcome != null) {
-      final winner = g.winnerUserId;
-      if (winner == null) return 'Draw';
+      final winners = g.winnerUserIds;
+      if (winners.isEmpty) return 'Draw';
+      if (winners.length > 1) {
+        return 'Tie: ${andList([for (final w in winners) firstNameOf(w)])}';
+      }
+      final winner = winners.single;
       return winner == me ? 'You won' : '${nameOf(winner)} won';
     }
     if (readOnly) return 'Game paused';
@@ -62,6 +77,23 @@ class GameViewer {
         ? 'Your turn: you have to jump'
         : 'Your turn';
   }
+}
+
+/// "A", "A and B", "A, B and C".
+String andList(List<String> items) => switch (items.length) {
+  0 => '',
+  1 => items.single,
+  _ => '${items.sublist(0, items.length - 1).join(', ')} and ${items.last}',
+};
+
+/// The seats out of a game for more than two (resigned or bankrupt).
+Set<int> seatsOut(GameState g) {
+  final b = g.board;
+  if (b is! SeatedBoard) return const {};
+  return {
+    for (var i = 0; i < g.players.length; i++)
+      if (b.isOut(i)) i,
+  };
 }
 
 GameViewer watchGameViewer(WidgetRef ref, String chatId) {
@@ -183,7 +215,7 @@ class _GameOverlay extends StatelessWidget {
 /// ones never did).
 bool canRematch(List<GameState> games, GameState g, GameViewer viewer) {
   final me = viewer.me;
-  final mine = g.firstUserId == me || g.secondUserId == me;
+  final mine = me != null && g.players.contains(me);
   final newest = games.lastWhere(
     (x) => !x.inert && x.type.long == g.type.long,
     orElse: () => g,
@@ -191,8 +223,8 @@ bool canRematch(List<GameState> games, GameState g, GameViewer viewer) {
   return g.over && !viewer.readOnly && mine && newest.id == g.id;
 }
 
-/// Starts a new game of [g]'s kind where whoever went second goes first, and
-/// returns its id. If a game is already running (the other player's rematch
+/// Starts a new game of [g]'s kind where whoever went second goes first (in a
+/// game for more than two, everyone moves up a seat), and returns its id. If a game is already running (the other player's rematch
 /// got there first), returns that one's instead. Null when offline.
 Future<String?> startRematch(WidgetRef ref, String chatId, GameState g) async {
   final sync = ref.read(chatSyncProvider);
@@ -200,10 +232,12 @@ Future<String?> startRematch(WidgetRef ref, String chatId, GameState g) async {
   final active = activeGame(ref.read(gamesProvider(chatId)), long: g.type.long);
   if (active != null) return active.id;
   final b = g.board;
+  final seats = g.multi ? [...g.players.skip(1), g.players.first] : null;
   return sync.startGame(
     chatId,
     g.type,
     first: g.secondUserId,
+    players: seats,
     optionalJumps: b is CheckersBoard && b.optionalJumps,
     wholeDeck: b is WarBoard && b.wholeDeck,
     twosBeatAces: b is WarBoard && b.twosBeatAces,
@@ -233,12 +267,12 @@ const _reasons = {
   'agreed': 'Draw agreed',
 };
 
-/// The final score of a game won or drawn on points, winner's first ("32–28").
+/// The final score of a game won or drawn on points, highest first
+/// ("32–28", "5–4–2").
 String? _finalScore(Board b, Outcome o) {
-  final s = boardScore(b);
+  final s = boardScores(b);
   if (s == null) return null;
-  final (a, c) = o.winner == Side.second ? (s.$2, s.$1) : s;
-  return '$a–$c';
+  return ([...s]..sort((a, c) => c - a)).join('–');
 }
 
 /// Where the board sits in the panel: a square as wide as the panel (or less
@@ -405,17 +439,28 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     }
     final running = g.inert ? activeGame(games, long: g.type.long) : null;
     final me = viewer.me;
-    final mySide = me == null ? null : g.sideOf(me);
-    final live = !g.inert && !g.over && !viewer.readOnly && mySide != null;
+    final mySeat = me == null ? null : g.seatOf(me);
+    final out = seatsOut(g);
+    final live =
+        !g.inert &&
+        !g.over &&
+        !viewer.readOnly &&
+        mySeat != null &&
+        !out.contains(mySeat);
     final myTurn = live && g.toMoveUserId == me;
     final opponent = me == g.firstUserId ? g.secondUserId : g.firstUserId;
+    final opponents = viewer.opponentsOf(g, me);
     final offeredBy = g.drawOfferedBy;
     final behind = live && g.behindUserId != me ? g.behindUserId : null;
 
     var status = viewer.status(g);
     final outcome = g.outcome;
     if (outcome != null) {
-      final reason = outcome.reason == 'resigned'
+      final reason = g.multi && outcome.reason == 'resigned'
+          ? 'Everyone else is out'
+          : g.multi && outcome.reason == 'bankrupt'
+          ? 'Everyone else went bankrupt'
+          : outcome.reason == 'resigned'
           ? '${viewer.nameOf(g.winnerUserId == g.firstUserId ? g.secondUserId : g.firstUserId)} resigned'
           : outcome.reason == 'bankrupt'
           ? '${viewer.nameOf(g.winnerUserId == g.firstUserId ? g.secondUserId : g.firstUserId)} went bankrupt'
@@ -437,7 +482,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     return _Panel(
       title: g.type.title,
       subtitle: _subtitle(
-        mySide == null ? null : 'with ${viewer.nameOf(opponent)}',
+        mySeat == null ? null : 'with $opponents',
         g.board,
       ),
       actions: [
@@ -450,7 +495,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               'resign' => _confirm(
                 g,
                 title: 'Resign?',
-                body: '${viewer.nameOf(opponent)} wins this game.',
+                body: g.multi
+                    ? "You're out of this game. The others play on."
+                    : '${viewer.nameOf(opponent)} wins this game.',
                 action: 'Resign',
                 move: const {'type': 'resign'},
               ),
@@ -463,7 +510,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               ),
             },
             itemBuilder: (context) => [
-              if (g.board.drawOffers && offeredBy == null)
+              if (!g.multi && g.board.drawOffers && offeredBy == null)
                 const PopupMenuItem(value: 'draw', child: Text('Offer draw')),
               const PopupMenuItem(value: 'resign', child: Text('Resign')),
             ],
@@ -489,7 +536,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           _Banner(
             key: const Key('game-out-of-sync'),
             text:
-                "This game is out of step with ${viewer.nameOf(opponent)}'s FamChat. Update FamChat on both devices, or close and reopen it, to keep playing.",
+                g.multi
+                ? 'This game is out of step with the others\' FamChat. Update FamChat on every device, or close and reopen it, to keep playing.'
+                : "This game is out of step with ${viewer.nameOf(opponent)}'s FamChat. Update FamChat on both devices, or close and reopen it, to keep playing.",
             actions: const [],
           )
         else if (behind != null)
@@ -533,16 +582,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           phone: MediaQuery.sizeOf(context).width < 600,
           child: BoardView(
             board: g.board,
-            mySide: mySide,
+            mySeat: mySeat,
             enabled: myTurn,
-            initials: (
-              viewer.initialOf(g.firstUserId),
-              viewer.initialOf(g.secondUserId),
-            ),
-            names: (
-              viewer.nameOf(g.firstUserId),
-              viewer.nameOf(g.secondUserId),
-            ),
+            initials: [for (final p in g.players) viewer.initialOf(p)],
+            names: [for (final p in g.players) viewer.nameOf(p)],
             onPlay: (m) => _send(g, {'type': 'play', ...m}),
           ),
         ),

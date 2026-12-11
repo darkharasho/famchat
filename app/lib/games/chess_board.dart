@@ -32,7 +32,7 @@ const _roles = {
 /// Each board owns its own [ch.Chess] with the full move history (needed for
 /// threefold repetition). The package mutates pieces and history entries
 /// while checking repetition, so boards never share that state.
-class ChessBoard implements Board {
+class ChessBoard with TwoSided implements Board {
   ChessBoard._(this._chess, this.lastMove);
 
   factory ChessBoard.initial() => ChessBoard._(ch.Chess(), null);

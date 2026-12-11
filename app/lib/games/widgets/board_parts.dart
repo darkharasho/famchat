@@ -392,6 +392,115 @@ class ScoreRow extends StatelessWidget {
   }
 }
 
+/// Seat [seat]'s colour in games for more than two (Dots and Boxes, Go Fish,
+/// Landlord): red and blue for the first two, as in two-player games, then
+/// green, amber, purple and teal.
+Color seatColor(BuildContext context, int seat) {
+  final dark = Theme.of(context).colorScheme.brightness == Brightness.dark;
+  const light = [
+    Color(0xFFD9363E),
+    Color(0xFF2F6FDE),
+    Color(0xFF2E8B57),
+    Color(0xFFC77700),
+    Color(0xFF8A4FD8),
+    Color(0xFF0F8C8C),
+  ];
+  const night = [
+    Color(0xFFFF6B7F),
+    Color(0xFF6FA8FF),
+    Color(0xFF5FD08F),
+    Color(0xFFFFB547),
+    Color(0xFFB98CFF),
+    Color(0xFF4FD1D1),
+  ];
+  final l = dark ? night : light;
+  return l[seat % l.length];
+}
+
+/// [seat]'s colour as spoken.
+String seatColourName(int seat) =>
+    const ['red', 'blue', 'green', 'amber', 'purple', 'teal'][seat % 6];
+
+/// Every player of a game for more than two in seat order: a colour dot, the
+/// name and an optional score, wrapping onto more lines when needed. [names]
+/// are display names ("You" for the viewer, shown bold).
+class SeatScores extends StatelessWidget {
+  const SeatScores({
+    super.key,
+    required this.names,
+    this.mySeat,
+    this.scores,
+    this.out = const {},
+  });
+
+  final List<String> names;
+  final int? mySeat;
+  final List<int>? scores;
+
+  /// Seats out of the game, drawn faded.
+  final Set<int> out;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          for (var i = 0; i < names.length; i++)
+            Opacity(
+              opacity: out.contains(i) ? 0.4 : 1,
+              child: Semantics(
+                label: [
+                  names[i],
+                  seatColourName(i),
+                  if (scores != null && i < scores!.length) '${scores![i]}',
+                ].join(': '),
+                excludeSemantics: true,
+                child: Row(
+                  key: Key('seat-$i'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox.square(
+                      dimension: 12,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: seatColor(context, i),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      names[i].split(' ').first,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: i == mySeat ? FontWeight.w700 : null,
+                      ),
+                    ),
+                    if (scores != null && i < scores!.length) ...[
+                      const SizedBox(width: 4),
+                      _Bump(
+                        value: scores![i],
+                        child: Text(
+                          '${scores![i]}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// [child] grows and settles once whenever [value] changes, so a score that
 /// moves is noticed.
 class _Bump extends StatefulWidget {

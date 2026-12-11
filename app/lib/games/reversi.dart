@@ -6,7 +6,7 @@ import 'rules.dart';
 /// row-major with row 0 at the top. Move: `{"cell": 0..63}`; it must flip at
 /// least one opposing disc. A side with no legal move is passed over, and the
 /// game ends when neither side can move.
-class ReversiBoard implements Board {
+class ReversiBoard with TwoSided implements Board {
   ReversiBoard._(List<Side?> cells, this.lastCell, Side next)
     : _cells = List.unmodifiable(cells),
       _toMove = _resolve(cells, next).$1,
