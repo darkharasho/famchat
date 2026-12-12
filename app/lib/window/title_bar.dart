@@ -52,6 +52,22 @@ class WindowFrame extends StatelessWidget {
     final chrome = this.chrome ?? windowChromeFor(defaultTargetPlatform);
     if (chrome == WindowChrome.system) return child;
     final controls = this.controls ?? WindowControls.instance;
+    final corners = controls is ChannelWindowControls ? controls.cornerRadius : null;
+    if (corners == null) return _framed(controls, chrome);
+    // As SAI's frameless window: the app rounds itself, the desktop showing past its corners.
+    return ValueListenableBuilder(
+      valueListenable: corners,
+      child: _framed(controls, chrome),
+      // Always the clip, idle at 0: swapping it in and out would rebuild the whole app.
+      builder: (context, radius, framed) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+        child: framed,
+      ),
+    );
+  }
+
+  Widget _framed(WindowControls controls, WindowChrome chrome) {
     // The bar floats over the top of the screens, which see it as a top inset (as a phone's status
     // bar): app bars run up under it, and the chat list's panel reaches the window's top.
     return ListenableBuilder(

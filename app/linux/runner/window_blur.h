@@ -27,8 +27,14 @@ void window_blur_free(WindowBlur* blur);
 // The see-through window's corner radius, in logical pixels.
 constexpr int kWindowCornerRadius = 10;
 
-// Gives [toplevel] kWindowCornerRadius corners, square while it is maximized,
-// tiled or full screen. Blurred areas that reach a corner follow it.
+// Whether [toplevel]'s corners are square now: maximized, tiled or full
+// screen.
+bool window_blur_square_corners(GtkWidget* toplevel);
+
+// Gives [toplevel]'s frame (its shadow) kWindowCornerRadius corners, square while it is maximized,
+// tiled or full screen. Blurred areas that reach a corner follow it; the app
+// clips itself to the same corners (lib/window/title_bar.dart), since GTK
+// doesn't clip the Flutter view.
 void window_blur_round_window(GtkWidget* toplevel);
 
 #endif  // RUNNER_WINDOW_BLUR_H_

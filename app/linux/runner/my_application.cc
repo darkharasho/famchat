@@ -202,6 +202,13 @@ static FlValue* window_state(MyApplication* self) {
   fl_value_set_string_take(map, "hidden", fl_value_new_bool(self->hidden));
   fl_value_set_string_take(map, "translucent",
                            fl_value_new_bool(self->blur != nullptr));
+  fl_value_set_string_take(
+      map, "cornerRadius",
+      fl_value_new_float(self->blur != nullptr &&
+                                 !window_blur_square_corners(
+                                     GTK_WIDGET(self->window))
+                             ? kWindowCornerRadius
+                             : 0));
   return map;
 }
 
@@ -341,9 +348,9 @@ static gboolean window_state_cb(GtkWidget* widget, GdkEventWindowState* event,
       schedule_save_window_geometry(self);
     }
   }
-  if (self->window_channel != nullptr &&
-      (event->changed_mask &
-       (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN)) != 0) {
+  // Every change: the corners follow tiling too, and the first state the
+  // app asked for came before the window was shown.
+  if (self->window_channel != nullptr) {
     g_autoptr(FlValue) state = window_state(self);
     fl_method_channel_invoke_method(self->window_channel, "stateChanged",
                                     state, nullptr, nullptr, nullptr);

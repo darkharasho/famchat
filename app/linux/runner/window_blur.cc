@@ -133,9 +133,7 @@ static void add_rounded(struct wl_region* region, double x, double y, double w,
   }
 }
 
-// Whether the window's corners are square now: maximized, full screen or
-// tiled, where the theme (and window_blur_round_window's style) squares them.
-static bool square_corners(GtkWidget* toplevel) {
+bool window_blur_square_corners(GtkWidget* toplevel) {
   GdkWindow* window = gtk_widget_get_window(toplevel);
   if (window == nullptr) return true;
   return (gdk_window_get_state(window) &
@@ -210,7 +208,7 @@ void window_blur_set(WindowBlur* self, GtkWidget* toplevel, GtkWidget* view,
     // An area reaching a corner of the window follows the window's curve
     // there.
     const double window_r =
-        square_corners(toplevel) ? 0 : kWindowCornerRadius;
+        window_blur_square_corners(toplevel) ? 0 : kWindowCornerRadius;
     const double view_w = gtk_widget_get_allocated_width(view);
     const double view_h = gtk_widget_get_allocated_height(view);
     for (size_t i = 0; i < count; i++) {

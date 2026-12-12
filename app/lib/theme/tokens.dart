@@ -29,9 +29,9 @@ Color sidebarPanel(BuildContext context) {
   final backdrop = FamTokens.of(context).chatBackdrop;
   if (s.brightness == Brightness.dark) {
     final lifted = Color.alphaBlend(Colors.white.withValues(alpha: 0.05), backdrop);
-    return Color.alphaBlend(s.inversePrimary.withValues(alpha: 0.16), lifted);
+    return Color.alphaBlend(s.inversePrimary.withValues(alpha: 0.32), lifted);
   }
-  return Color.alphaBlend(s.primary.withValues(alpha: 0.09), backdrop);
+  return Color.alphaBlend(s.primary.withValues(alpha: 0.17), backdrop);
 }
 
 /// Your own messages' fill: [start] at the top left fading to [end] at the bottom right.
