@@ -29,8 +29,9 @@ void main() {
 
   chatTestWidgets('beside a conversation the list header sits in the title bar row', (tester) async {
     await pumpLinux(tester, const Size(1200, 800));
-    expect(search(tester).top, greaterThanOrEqualTo(0));
-    expect(search(tester).bottom, lessThanOrEqualTo(AppTitleBar.linuxHeight));
+    // As tall as the window buttons (24) and centred like them, 7 from the top.
+    expect(search(tester).height, 24);
+    expect(search(tester).top, 7);
     // The bar starts past the list, its title over the conversation.
     expect(TitleBarSidebar.width.value, greaterThan(0));
     expect(tester.getRect(find.byType(AppTitleBar)).left, TitleBarSidebar.width.value);

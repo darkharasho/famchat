@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -272,9 +274,9 @@ class _ListPane extends ConsumerWidget {
     final signedIn = session is SignedIn ? session.session : null;
     final admin = signedIn?.isAdmin ?? false;
     // Beside a conversation on the desktop apps, the header sits in the title bar's row, its
-    // controls the row's height less a margin.
+    // controls no taller than the window buttons (24) and a margin short of the row's height.
     final band = compact ? TitleBarScope.heightOf(context) : 0.0;
-    final control = band > 0 ? band - 8 : null;
+    final control = band > 0 ? math.min(band - 8, 24.0) : null;
     final small = control == null ? null : BoxConstraints.tight(Size.square(control));
     final actions = [
       IconButton(
