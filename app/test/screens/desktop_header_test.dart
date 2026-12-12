@@ -16,19 +16,26 @@ void main() {
     alice = await backend.addUser('Alice');
   });
 
-  // The Linux app's own title bar, 38 high.
-  Future<void> pumpLinux(WidgetTester tester, Size window) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    setWindow(tester, window);
-    await pumpChatApp(tester, alice);
-    await settle(tester);
+  // The Linux app's own title bar, 38 high. The override is reset inside the
+  // test body: the binding checks it before any tear-down runs.
+  void linuxTest(String description, Size window, Future<void> Function(WidgetTester tester) body) {
+    chatTestWidgets(description, (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        setWindow(tester, window);
+        await pumpChatApp(tester, alice);
+        await settle(tester);
+        await body(tester);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   }
 
   Rect search(WidgetTester tester) => tester.getRect(find.byKey(const Key('list-search')));
 
-  chatTestWidgets('beside a conversation the list header sits in the title bar row', (tester) async {
-    await pumpLinux(tester, const Size(1200, 800));
+  linuxTest('beside a conversation the list header sits in the title bar row', const Size(1200, 800), (tester) async {
     // At the window's top, with the usual margin above it rather than the bar.
     expect(search(tester).top, 12);
     // The bar starts past the list, its title over the conversation.
@@ -51,8 +58,7 @@ void main() {
     expect(find.byKey(const Key('list-search')), findsNothing);
   });
 
-  chatTestWidgets('a narrow window keeps the header below the bar', (tester) async {
-    await pumpLinux(tester, const Size(500, 800));
+  linuxTest('a narrow window keeps the header below the bar', const Size(500, 800), (tester) async {
     expect(search(tester).top, greaterThan(AppTitleBar.linuxHeight));
     expect(TitleBarSidebar.width.value, 0);
   });
