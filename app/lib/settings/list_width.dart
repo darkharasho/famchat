@@ -1,6 +1,7 @@
 // The chat list's width beside an open chat on wide windows, dragged by the divider between them.
 // Stored per device with SharedPreferencesAsync, like the time format.
 import 'dart:math' as math;
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType, Rect, Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +19,26 @@ const minConversationWidth = 360.0;
 /// conversation [minConversationWidth] of a [total]-wide window. The minimum wins in a tight window.
 double clampListWidth(double want, double total) =>
     want.clamp(minListWidth, math.max(minListWidth, math.min(maxListWidth, total - minConversationWidth)));
+
+/// A fold or hinge running top to bottom through a [size] window, which the list should end at and
+/// the conversation start after so neither sits in the crease: a book-held foldable such as iPhone
+/// Duo or a Galaxy Fold. A hinge (a gap between two screens) always counts; a fold only while
+/// half open, since flat it has no crease. Null when there is none, or it would leave the list less
+/// than [minListWidth] or the conversation less than [minConversationWidth].
+Rect? verticalFold(List<DisplayFeature> features, Size size) {
+  for (final f in features) {
+    final b = f.bounds;
+    final counts = switch (f.type) {
+      DisplayFeatureType.hinge => true,
+      DisplayFeatureType.fold => f.state == DisplayFeatureState.postureHalfOpened,
+      _ => false,
+    };
+    if (!counts || b.top > 0 || b.bottom < size.height) continue;
+    if (b.left < minListWidth || size.width - b.right < minConversationWidth) continue;
+    return b;
+  }
+  return null;
+}
 
 /// The width asked for: the default until the stored one loads, then what the divider sets.
 class ListWidthNotifier extends Notifier<double> {
