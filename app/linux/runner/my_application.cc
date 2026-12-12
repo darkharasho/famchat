@@ -330,6 +330,8 @@ static void set_tray(MyApplication* self, FlValue* args) {
 static gboolean window_state_cb(GtkWidget* widget, GdkEventWindowState* event,
                                 gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
+  // Maximized, tiled and restored windows have different corners.
+  window_blur_refresh(self->blur);
   // Minimizing or full screen leaves the maximized flag as it was.
   if ((event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED) != 0) {
     const gboolean maximized =
@@ -510,6 +512,7 @@ static void my_application_activate(GApplication* application) {
   if (self->blur != nullptr) {
     gtk_widget_set_visual(GTK_WIDGET(window), rgba);
     gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+    window_blur_round_window(GTK_WIDGET(window));
   }
 
   FlView* view = fl_view_new(project);

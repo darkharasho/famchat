@@ -18,6 +18,17 @@ WindowBlur* window_blur_new();
 void window_blur_set(WindowBlur* blur, GtkWidget* toplevel, GtkWidget* view,
                      FlValue* areas);
 
+// Blurs the last [areas] again, after the window's corners change (it was
+// maximized, tiled or restored).
+void window_blur_refresh(WindowBlur* blur);
+
 void window_blur_free(WindowBlur* blur);
+
+// The see-through window's corner radius, in logical pixels.
+constexpr int kWindowCornerRadius = 10;
+
+// Gives [toplevel] kWindowCornerRadius corners, square while it is maximized,
+// tiled or full screen. Blurred areas that reach a corner follow it.
+void window_blur_round_window(GtkWidget* toplevel);
 
 #endif  // RUNNER_WINDOW_BLUR_H_

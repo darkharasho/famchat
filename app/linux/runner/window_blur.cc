@@ -23,6 +23,10 @@ struct _WindowBlur {
   // The window's effect, while one is set.
   struct ext_background_effect_surface_v1* effect;
   struct org_kde_kwin_blur* blur;
+  // What the app asked for last, to redo when the window's corners change.
+  GtkWidget* toplevel;
+  GtkWidget* view;
+  FlValue* areas;
 };
 
 static void effects_capabilities(void* data,
@@ -88,34 +92,94 @@ WindowBlur* window_blur_new() {
   return self;
 }
 
-// Adds a rounded rectangle to [region] as rows: whole in the middle, and one
-// pixel strips stepping in along the corners' curves.
+// How far each corner's curve reaches into one-pixel row [i] (from that
+// corner's edge) of a corner of radius [r]; 0 below the curve.
+static double inset(double r, int i) {
+  if (i >= ceil(r)) return 0;
+  const double dy = r - i - 0.5;
+  return r - sqrt(fmax(r * r - dy * dy, 0));
+}
+
+// Adds a rectangle to [region] whose corners are rounded by [tl], [tr], [br]
+// and [bl], as rows: one pixel strips stepping in along the curves, then the
+// rest whole.
 static void add_rounded(struct wl_region* region, double x, double y, double w,
-                        double h, double r) {
-  r = fmin(fmax(r, 0), fmin(w, h) / 2);
-  const int rows = static_cast<int>(ceil(r));
-  for (int i = 0; i < rows; i++) {
-    const double dy = r - i - 0.5;
-    const double in = r - sqrt(fmax(r * r - dy * dy, 0));
-    const int left = static_cast<int>(ceil(x + in));
-    const int right = static_cast<int>(floor(x + w - in));
-    if (right <= left) continue;
-    wl_region_add(region, left, static_cast<int>(round(y)) + i, right - left,
-                  1);
-    wl_region_add(region, left, static_cast<int>(round(y + h)) - 1 - i,
-                  right - left, 1);
+                        double h, double tl, double tr, double br,
+                        double bl) {
+  const double most = fmin(w, h) / 2;
+  tl = fmin(fmax(tl, 0), most);
+  tr = fmin(fmax(tr, 0), most);
+  br = fmin(fmax(br, 0), most);
+  bl = fmin(fmax(bl, 0), most);
+  const int top_rows = static_cast<int>(ceil(fmax(tl, tr)));
+  const int bottom_rows = static_cast<int>(ceil(fmax(bl, br)));
+  const int y0 = static_cast<int>(round(y));
+  const int y1 = static_cast<int>(round(y + h));
+  for (int i = 0; i < top_rows; i++) {
+    const int left = static_cast<int>(ceil(x + inset(tl, i)));
+    const int right = static_cast<int>(floor(x + w - inset(tr, i)));
+    if (right > left) wl_region_add(region, left, y0 + i, right - left, 1);
   }
-  const int top = static_cast<int>(round(y)) + rows;
-  const int bottom = static_cast<int>(round(y + h)) - rows;
+  for (int i = 0; i < bottom_rows; i++) {
+    const int left = static_cast<int>(ceil(x + inset(bl, i)));
+    const int right = static_cast<int>(floor(x + w - inset(br, i)));
+    if (right > left) wl_region_add(region, left, y1 - 1 - i, right - left, 1);
+  }
+  const int top = y0 + top_rows;
+  const int bottom = y1 - bottom_rows;
   if (bottom > top) {
     wl_region_add(region, static_cast<int>(ceil(x)), top,
                   static_cast<int>(floor(x + w) - ceil(x)), bottom - top);
   }
 }
 
+// Whether the window's corners are square now: maximized, full screen or
+// tiled, where the theme (and window_blur_round_window's style) squares them.
+static bool square_corners(GtkWidget* toplevel) {
+  GdkWindow* window = gtk_widget_get_window(toplevel);
+  if (window == nullptr) return true;
+  return (gdk_window_get_state(window) &
+          (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN |
+           GDK_WINDOW_STATE_TILED | GDK_WINDOW_STATE_TOP_TILED |
+           GDK_WINDOW_STATE_RIGHT_TILED | GDK_WINDOW_STATE_BOTTOM_TILED |
+           GDK_WINDOW_STATE_LEFT_TILED)) != 0;
+}
+
+void window_blur_round_window(GtkWidget* toplevel) {
+  // As SAI's frameless window: the same radius on all four corners, square
+  // when the window fills its space.
+  static GtkCssProvider* provider = nullptr;
+  if (provider == nullptr) {
+    provider = gtk_css_provider_new();
+    g_autofree gchar* css = g_strdup_printf(
+        "window.famchat-rounded decoration { border-radius: %dpx; }\n"
+        "window.famchat-rounded.maximized decoration,"
+        " window.famchat-rounded.fullscreen decoration,"
+        " window.famchat-rounded.tiled decoration,"
+        " window.famchat-rounded.tiled-top decoration,"
+        " window.famchat-rounded.tiled-right decoration,"
+        " window.famchat-rounded.tiled-bottom decoration,"
+        " window.famchat-rounded.tiled-left decoration"
+        " { border-radius: 0; }\n",
+        kWindowCornerRadius);
+    gtk_css_provider_load_from_data(provider, css, -1, nullptr);
+    gtk_style_context_add_provider_for_screen(
+        gtk_widget_get_screen(toplevel), GTK_STYLE_PROVIDER(provider),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  }
+  gtk_style_context_add_class(gtk_widget_get_style_context(toplevel),
+                              "famchat-rounded");
+}
+
 void window_blur_set(WindowBlur* self, GtkWidget* toplevel, GtkWidget* view,
                      FlValue* areas) {
   if (self == nullptr) return;
+  if (areas != self->areas) {
+    g_clear_pointer(&self->areas, fl_value_unref);
+    if (areas != nullptr) self->areas = fl_value_ref(areas);
+  }
+  self->toplevel = toplevel;
+  self->view = view;
   GdkWindow* gdk_window = gtk_widget_get_window(toplevel);
   if (gdk_window == nullptr || !GDK_IS_WAYLAND_WINDOW(gdk_window)) return;
   struct wl_surface* surface = gdk_wayland_window_get_wl_surface(gdk_window);
@@ -143,6 +207,12 @@ void window_blur_set(WindowBlur* self, GtkWidget* toplevel, GtkWidget* view,
     // Regions are in the window's own coordinates, which start at the view:
     // the compositor already leaves out GTK's frame (its shadow).
     struct wl_region* region = wl_compositor_create_region(self->compositor);
+    // An area reaching a corner of the window follows the window's curve
+    // there.
+    const double window_r =
+        square_corners(toplevel) ? 0 : kWindowCornerRadius;
+    const double view_w = gtk_widget_get_allocated_width(view);
+    const double view_h = gtk_widget_get_allocated_height(view);
     for (size_t i = 0; i < count; i++) {
       FlValue* a = fl_value_get_list_value(areas, i);
       if (fl_value_get_type(a) != FL_VALUE_TYPE_LIST ||
@@ -156,7 +226,14 @@ void window_blur_set(WindowBlur* self, GtkWidget* toplevel, GtkWidget* view,
                    ? fl_value_get_float(n)
                    : fl_value_get_int(n);
       }
-      add_rounded(region, v[0], v[1], v[2], v[3], v[4]);
+      const bool left = v[0] <= 0.5, top = v[1] <= 0.5;
+      const bool right = v[0] + v[2] >= view_w - 0.5;
+      const bool bottom = v[1] + v[3] >= view_h - 0.5;
+      add_rounded(region, v[0], v[1], v[2], v[3],
+                  top && left ? fmax(v[4], window_r) : v[4],
+                  top && right ? fmax(v[4], window_r) : v[4],
+                  bottom && right ? fmax(v[4], window_r) : v[4],
+                  bottom && left ? fmax(v[4], window_r) : v[4]);
     }
     if (standard) {
       if (self->effect == nullptr) {
@@ -179,8 +256,14 @@ void window_blur_set(WindowBlur* self, GtkWidget* toplevel, GtkWidget* view,
   wl_display_flush(self->display);
 }
 
+void window_blur_refresh(WindowBlur* self) {
+  if (self == nullptr || self->toplevel == nullptr) return;
+  window_blur_set(self, self->toplevel, self->view, self->areas);
+}
+
 void window_blur_free(WindowBlur* self) {
   if (self == nullptr) return;
+  g_clear_pointer(&self->areas, fl_value_unref);
   if (self->effect != nullptr) {
     ext_background_effect_surface_v1_destroy(self->effect);
   }
