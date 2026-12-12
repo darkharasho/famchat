@@ -66,7 +66,7 @@ void main() {
     await tester.tap(find.byKey(const Key('chat-action-pin')));
     await settle(tester);
     expect(top(tester, 'Bob'), lessThan(top(tester, 'Cousins')));
-    expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+    expect(find.byKey(Key('pinned-$direct')), findsOneWidget, reason: 'shown in the pinned grid');
     expect(backend.chatDto(direct, alice.userId).pinnedAt, isNotNull);
     expect(backend.chatDto(direct, bob.userId).pinnedAt, isNull, reason: 'only mine');
 
