@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -273,17 +271,11 @@ class _ListPane extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final signedIn = session is SignedIn ? session.session : null;
     final admin = signedIn?.isAdmin ?? false;
-    // Beside a conversation on the desktop apps, the header sits in the title bar's row, its
-    // controls no taller than the window buttons (24) and a margin short of the row's height.
-    final band = compact ? TitleBarScope.heightOf(context) : 0.0;
-    final control = band > 0 ? math.min(band - 8, 24.0) : null;
-    final small = control == null ? null : BoxConstraints.tight(Size.square(control));
+    // Beside a conversation on the desktop apps, the header moves up into the title bar's row.
+    final inBar = compact && TitleBarScope.heightOf(context) > 0;
     final actions = [
       IconButton(
         tooltip: 'New chat',
-        constraints: small,
-        padding: small == null ? null : EdgeInsets.zero,
-        iconSize: small == null ? null : control! - 6,
         icon: const Icon(Icons.add_comment_outlined),
         onPressed: () => context.go('/new'),
       ),
@@ -291,13 +283,12 @@ class _ListPane extends ConsumerWidget {
         padding: EdgeInsets.only(left: Space.xs, right: compact ? 0 : Space.md),
         child: IconButton(
           tooltip: 'Settings',
-          constraints: small,
           padding: EdgeInsets.zero,
           icon: PersonAvatar(
             label: signedIn?.name ?? '?',
             colorKey: signedIn?.userId ?? '',
             userId: signedIn?.userId,
-            radius: control == null ? 17 : control / 2,
+            radius: 17,
           ),
           onPressed: () => context.go('/settings'),
         ),
@@ -313,7 +304,7 @@ class _ListPane extends ConsumerWidget {
               actions: actions,
             ),
       body: Column(children: [
-        _ListHeader(title: !compact, actions: compact ? actions : null, height: control),
+        _ListHeader(title: !compact, actions: compact ? actions : null, inBar: inBar),
         if (ref.watch(notifyOfferProvider))
           NoticeCard(
             key: const Key('notify-offer'),
@@ -372,7 +363,7 @@ class _ChatsTitle extends StatelessWidget {
 }
 
 class _ListHeader extends StatelessWidget {
-  const _ListHeader({this.title = true, this.actions, this.height});
+  const _ListHeader({this.title = true, this.actions, this.inBar = false});
 
   /// "Chats" in large type above the search field.
   final bool title;
@@ -380,8 +371,8 @@ class _ListHeader extends StatelessWidget {
   /// Buttons after the search field, on its row.
   final List<Widget>? actions;
 
-  /// The search field's height in the title bar's row ([TitleBarBand]); null for its own row.
-  final double? height;
+  /// Whether it sits in the title bar's row, as the sidebar's part of it ([TitleBarBand]).
+  final bool inBar;
 
   @override
   Widget build(BuildContext context) {
@@ -401,30 +392,19 @@ class _ListHeader extends StatelessWidget {
                 button: true,
                 label: 'Search people and messages',
                 excludeSemantics: true,
-                child: Container(
-                  height: height,
-                  padding: EdgeInsets.symmetric(horizontal: height == null ? Space.md : Space.sm + 2, vertical: height == null ? 9 : 0),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 9),
                   child: Row(children: [
-                    Icon(Icons.search_rounded, size: height == null ? 20 : 18, color: s.onSurfaceVariant),
+                    Icon(Icons.search_rounded, size: 20, color: s.onSurfaceVariant),
                     const SizedBox(width: Space.sm),
-                    Text('Search',
-                        style: (height == null ? theme.textTheme.bodyLarge : theme.textTheme.bodyMedium)
-                            ?.copyWith(color: s.onSurfaceVariant)),
+                    Text('Search', style: theme.textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
                   ]),
                 ),
               ),
             ),
           ),
         );
-    if (height != null) {
-      return TitleBarBand(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.md),
-          child: Center(child: Row(children: [Expanded(child: search), const SizedBox(width: Space.xs), ...?actions])),
-        ),
-      );
-    }
-    return Padding(
+    final header = Padding(
       padding: EdgeInsets.fromLTRB(Space.lg, actions == null ? 0 : Space.md, actions == null ? Space.lg : Space.sm, Space.sm),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (title) ...[const _ChatsTitle(size: 32), const SizedBox(height: Space.sm)],
@@ -434,6 +414,7 @@ class _ListHeader extends StatelessWidget {
         ]),
       ]),
     );
+    return inBar ? TitleBarBand(child: header) : header;
   }
 }
 

@@ -229,7 +229,7 @@ void main() {
     });
   });
 
-  testWidgets("a sidebar's band: the bar's height, clear of the traffic lights, and drags the window", (tester) async {
+  testWidgets("a sidebar's band: at least the bar's height, clear of the traffic lights, and drags the window", (tester) async {
     final controls = FakeWindowControls();
     var tapped = 0;
     // As the chat list's panel does: the bar starts past it.
@@ -245,9 +245,12 @@ void main() {
           child: SizedBox(
             width: 300,
             child: TitleBarBand(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: () => tapped++, child: const Text('Search')),
+              child: SizedBox(
+                height: 24,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(onPressed: () => tapped++, child: const Text('Search')),
+                ),
               ),
             ),
           ),

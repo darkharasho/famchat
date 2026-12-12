@@ -143,8 +143,8 @@ abstract final class TitleBarSidebar {
   }
 }
 
-/// A sidebar's part of the title bar, at the window's top left: [child] in a band of the bar's
-/// height that moves the window like the bar (where [child] leaves room), clear of the macOS
+/// A sidebar's part of the title bar, at the window's top left: [child] in a band at least the
+/// bar's height that moves the window like the bar (where [child] leaves room), clear of the macOS
 /// traffic lights, and resizes it from its top edge on Windows. Nothing outside a [WindowFrame].
 class TitleBarBand extends StatelessWidget {
   const TitleBarBand({super.key, required this.child});
@@ -155,8 +155,8 @@ class TitleBarBand extends StatelessWidget {
   Widget build(BuildContext context) {
     final bar = TitleBarScope.maybeOf(context);
     if (bar == null || bar.height == 0) return const SizedBox.shrink();
-    return SizedBox(
-      height: bar.height,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: bar.height),
       child: Stack(children: [
         Positioned.fill(child: _DragArea(controls: bar.controls, child: const SizedBox.expand())),
         Padding(
