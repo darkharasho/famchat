@@ -69,34 +69,121 @@ class WindowFrame extends StatelessWidget {
 
   Widget _framed(WindowControls controls, WindowChrome chrome) {
     // The bar floats over the top of the screens, which see it as a top inset (as a phone's status
-    // bar): app bars run up under it, and the chat list's panel reaches the window's top.
+    // bar): app bars run up under it, and the chat list's panel reaches the window's top. A sidebar
+    // that draws its own part of the bar (TitleBarSidebar) has the bar start past it.
     return ListenableBuilder(
-      listenable: controls.fullScreen,
+      listenable: Listenable.merge([controls.fullScreen, TitleBarSidebar.width]),
       builder: (context, _) {
         final height = controls.fullScreen.value ? 0.0 : AppTitleBar.heightOf(chrome);
         final mq = MediaQuery.of(context);
-        return Stack(children: [
-          MediaQuery(
-            data: mq.copyWith(
-              padding: mq.padding.copyWith(top: mq.padding.top + height),
-              viewPadding: mq.viewPadding.copyWith(top: mq.viewPadding.top + height),
+        return TitleBarScope._(
+          chrome: chrome,
+          controls: controls,
+          height: height,
+          child: Stack(children: [
+            MediaQuery(
+              data: mq.copyWith(
+                padding: mq.padding.copyWith(top: mq.padding.top + height),
+                viewPadding: mq.viewPadding.copyWith(top: mq.viewPadding.top + height),
+              ),
+              // Its own semantics container: the routes block the semantics of whatever was painted
+              // before them in theirs, which would hide the title bar from screen readers.
+              child: Semantics(container: true, child: child),
             ),
-            // Its own semantics container: the routes block the semantics of whatever was painted
-            // before them in theirs, which would hide the title bar from screen readers.
-            child: Semantics(container: true, child: child),
-          ),
-          Positioned(top: 0, left: 0, right: 0, child: AppTitleBar(chrome: chrome, controls: controls)),
-        ]);
+            Positioned(
+              top: 0,
+              left: height == 0 ? 0 : TitleBarSidebar.width.value,
+              right: 0,
+              child: AppTitleBar(chrome: chrome, controls: controls, atLeft: height == 0 || TitleBarSidebar.width.value == 0),
+            ),
+          ]),
+        );
       },
     );
   }
 }
 
-class AppTitleBar extends StatelessWidget {
-  const AppTitleBar({super.key, required this.chrome, required this.controls});
+/// The title bar [WindowFrame] draws, for screens that draw part of it themselves.
+class TitleBarScope extends InheritedWidget {
+  const TitleBarScope._({required this.chrome, required this.controls, required this.height, required super.child});
 
   final WindowChrome chrome;
   final WindowControls controls;
+
+  /// The bar's height: 0 in full screen.
+  final double height;
+
+  static TitleBarScope? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<TitleBarScope>();
+
+  /// The bar's height over the screens now: 0 on phones, the web and in full screen.
+  static double heightOf(BuildContext context) => maybeOf(context)?.height ?? 0;
+
+  @override
+  bool updateShouldNotify(TitleBarScope old) =>
+      old.chrome != chrome || old.controls != controls || old.height != height;
+}
+
+/// A sidebar along the window's left that draws its own part of the title bar, with
+/// [TitleBarBand]: while one has claimed [width], the bar starts past it. The newest claim wins,
+/// so a screen taking over from another (an open chat's page over the list's) can claim before
+/// the old one lets go.
+abstract final class TitleBarSidebar {
+  static final width = ValueNotifier<double>(0);
+  static Object? _owner;
+
+  static void claim(Object owner, double sidebarWidth) {
+    _owner = owner;
+    width.value = sidebarWidth;
+  }
+
+  static void release(Object owner) {
+    if (_owner != owner) return;
+    _owner = null;
+    width.value = 0;
+  }
+}
+
+/// A sidebar's part of the title bar, at the window's top left: [child] in a band at least the
+/// bar's height that moves the window like the bar (where [child] leaves room), clear of the macOS
+/// traffic lights, and resizes it from its top edge on Windows. Nothing outside a [WindowFrame].
+class TitleBarBand extends StatelessWidget {
+  const TitleBarBand({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = TitleBarScope.maybeOf(context);
+    if (bar == null || bar.height == 0) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: bar.height),
+      child: Stack(children: [
+        Positioned.fill(child: _DragArea(controls: bar.controls, child: const SizedBox.expand())),
+        Padding(
+          padding: EdgeInsets.only(left: bar.chrome == WindowChrome.macos ? AppTitleBar.macosLeading : 0),
+          child: child,
+        ),
+        if (bar.chrome == WindowChrome.windows)
+          ListenableBuilder(
+            listenable: bar.controls.maximized,
+            builder: (context, _) =>
+                bar.controls.maximized.value
+                ? const SizedBox.shrink()
+                : Stack(children: [_TopResizeEdge(controls: bar.controls, rightCorner: false)]),
+          ),
+      ]),
+    );
+  }
+}
+
+class AppTitleBar extends StatelessWidget {
+  const AppTitleBar({super.key, required this.chrome, required this.controls, this.atLeft = true});
+
+  final WindowChrome chrome;
+  final WindowControls controls;
+
+  /// Whether the bar starts at the window's left edge, rather than past a sidebar's [TitleBarBand].
+  final bool atLeft;
 
   static const macosHeight = 28.0, windowsHeight = 32.0, linuxHeight = 38.0;
 
@@ -167,7 +254,7 @@ class AppTitleBar extends StatelessWidget {
           _WindowsButton(glyph: _Glyph.close, label: 'Close', onPressed: controls.close, close: true),
         ]),
         // The frameless window leaves its top edge to the app; the system resizes the other three.
-        if (!maximized) _TopResizeEdge(controls: controls),
+        if (!maximized) _TopResizeEdge(controls: controls, leftCorner: atLeft),
       ]),
     );
   }
@@ -253,9 +340,12 @@ class _DragArea extends StatelessWidget {
 
 /// A thin strip along the top that resizes the window (Windows).
 class _TopResizeEdge extends StatelessWidget {
-  const _TopResizeEdge({required this.controls});
+  const _TopResizeEdge({required this.controls, this.leftCorner = true, this.rightCorner = true});
 
   final WindowControls controls;
+
+  /// Whether its ends are the window's corners, which resize diagonally.
+  final bool leftCorner, rightCorner;
 
   static const thickness = 4.0, corner = 12.0;
 
@@ -276,9 +366,9 @@ class _TopResizeEdge extends StatelessWidget {
       top: 0,
       height: thickness,
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: corner, child: edge(ResizeEdge.topLeft, SystemMouseCursors.resizeUpLeft)),
+        if (leftCorner) SizedBox(width: corner, child: edge(ResizeEdge.topLeft, SystemMouseCursors.resizeUpLeft)),
         Expanded(child: edge(ResizeEdge.top, SystemMouseCursors.resizeUp)),
-        SizedBox(width: corner, child: edge(ResizeEdge.topRight, SystemMouseCursors.resizeUpRight)),
+        if (rightCorner) SizedBox(width: corner, child: edge(ResizeEdge.topRight, SystemMouseCursors.resizeUpRight)),
       ]),
     );
   }
