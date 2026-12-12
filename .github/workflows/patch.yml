@@ -52,12 +52,15 @@ env:
 
 jobs:
   # The iOS releases to patch: the newest one in TestFlight and, if older, the App Store's live one.
+  # Each patch builds on its release's image, since Shorebird links a patch against its release and
+  # so needs the release's Xcode: releases up to 1.0.43+29924214 were built with Xcode 26 on
+  # macos-26, later ones with Xcode 27 on xcode-27 (release.yml).
   ios-targets:
     if: github.event_name != 'workflow_dispatch' || contains(inputs.platforms, 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      versions: ${{ steps.t.outputs.versions }}
+      targets: ${{ steps.t.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
       - id: t
@@ -72,18 +75,22 @@ jobs:
               echo "::warning::Couldn't find the App Store's live release; patching only ${versions[0]}."
             fi
           fi
-          json="$(printf '%s\n' "${versions[@]}" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')"
-          echo "versions=$json" >> "$GITHUB_OUTPUT"
+          json="$(for v in "${versions[@]}"; do
+            number="$(scripts/shorebird-release-version.sh ios "$v" | sed -n 's/^number=//p')"
+            if (( number <= 29924214 )); then runner=macos-26; else runner=xcode-27; fi
+            printf '%s %s\n' "$v" "$runner"
+          done | python3 -c 'import json,sys; print(json.dumps([dict(zip(("release","runner"),l.split())) for l in sys.stdin if l.strip()]))')"
+          echo "targets=$json" >> "$GITHUB_OUTPUT"
           echo "iOS releases to patch: ${versions[*]}" >> "$GITHUB_STEP_SUMMARY"
 
   ios:
     needs: ios-targets
-    runs-on: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        release: ${{ fromJSON(needs.ios-targets.outputs.versions) }}
+        include: ${{ fromJSON(needs.ios-targets.outputs.targets) }}
     defaults:
       run: { working-directory: app }
     steps:
