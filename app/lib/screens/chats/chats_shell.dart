@@ -108,7 +108,13 @@ class _ListPane extends ConsumerWidget {
       appBar: AppBar(
         // An open chat is a route above this one, which would give the list a back arrow.
         automaticallyImplyLeading: false,
+        title: const Wordmark(),
         actions: [
+          IconButton(
+            tooltip: 'Search people and messages ($shortcutModifier+Shift+F)',
+            icon: const Icon(Icons.search_rounded),
+            onPressed: () => context.go('/search'),
+          ),
           IconButton(
             tooltip: 'New chat',
             icon: const Icon(Icons.add_comment_outlined),
@@ -126,7 +132,6 @@ class _ListPane extends ConsumerWidget {
         ],
       ),
       body: Column(children: [
-        const _ListHeader(),
         if (ref.watch(notifyOfferProvider))
           NoticeCard(
             key: const Key('notify-offer'),
@@ -163,52 +168,6 @@ class _ListPane extends ConsumerWidget {
             ],
           ),
         Expanded(child: ChatList(selectedId: selectedId)),
-      ]),
-    );
-  }
-}
-
-/// "Chats" in large type, and a search field that opens search.
-class _ListHeader extends StatelessWidget {
-  const _ListHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.sm),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Semantics(
-          header: true,
-          child: Text('Chats', style: theme.textTheme.displaySmall?.copyWith(fontSize: 32, color: s.onSurface)),
-        ),
-        const SizedBox(height: Space.sm),
-        Tooltip(
-          message: 'Search people and messages ($shortcutModifier+Shift+F)',
-          child: Material(
-            color: s.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(Radii.sm),
-            child: InkWell(
-              key: const Key('list-search'),
-              borderRadius: BorderRadius.circular(Radii.sm),
-              onTap: () => context.go('/search'),
-              child: Semantics(
-                button: true,
-                label: 'Search people and messages',
-                excludeSemantics: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 9),
-                  child: Row(children: [
-                    Icon(Icons.search_rounded, size: 20, color: s.onSurfaceVariant),
-                    const SizedBox(width: Space.sm),
-                    Text('Search', style: theme.textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
       ]),
     );
   }

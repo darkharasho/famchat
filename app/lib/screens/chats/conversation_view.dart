@@ -1303,19 +1303,11 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
       if (_editing == null)
         Builder(
-          builder: (context) => Padding(
-            padding: const EdgeInsets.only(right: Space.xs),
-            child: IconButton.filledTonal(
-              tooltip: 'Attach',
-              icon: const Icon(Icons.add_rounded),
-              style: IconButton.styleFrom(
-                fixedSize: const Size.square(40),
-                minimumSize: const Size.square(40),
-                backgroundColor: scheme.surfaceContainerHigh,
-                foregroundColor: scheme.onSurfaceVariant,
-              ),
-              onPressed: () => _attach(context),
-            ),
+          builder: (context) => IconButton(
+            tooltip: 'Attach',
+            icon: const Icon(Icons.add_rounded),
+            style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+            onPressed: () => _attach(context),
           ),
         )
       else
@@ -1382,17 +1374,17 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               filled: true,
               fillColor: t.theirsBubble,
               isDense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(24),
                 borderSide: BorderSide(color: scheme.outlineVariant),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(24),
                 borderSide: BorderSide(color: scheme.outlineVariant),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(24),
                 borderSide: BorderSide(color: scheme.tertiary, width: 1.5),
               ),
             ),
@@ -1402,51 +1394,29 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
           ),
         ),
       ),
-      const SizedBox(width: Space.xs),
-      _sendButton(canRecord),
+      const SizedBox(width: Space.sm),
+      if (_editing != null)
+        IconButton.filled(
+          tooltip: 'Save edit',
+          style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+          icon: const Icon(Icons.check_rounded),
+          onPressed: _send,
+        )
+      else if (_empty && canRecord && ref.watch(stagedMediaProvider(widget.chatId)).isEmpty)
+        _scheduleGestures(IconButton.filled(
+          tooltip: 'Record voice message',
+          style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+          icon: const Icon(Icons.mic_rounded),
+          onPressed: _startRecording,
+        ))
+      else
+        _scheduleGestures(IconButton.filled(
+          tooltip: _scheduleAt == null ? 'Send' : 'Schedule',
+          style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+          icon: Icon(_scheduleAt == null ? Icons.arrow_upward_rounded : Icons.schedule_send_rounded),
+          onPressed: _send,
+        )),
     ]);
-  }
-
-  /// Beside the field: Save (editing), the mic (empty, and recording works), or Send in the porch
-  /// glow, the colour of the message it sends.
-  Widget _sendButton(bool canRecord) {
-    final t = FamTokens.of(context);
-    Widget glow({required String tooltip, required IconData icon, required VoidCallback onPressed}) => Tooltip(
-          message: tooltip,
-          child: Semantics(
-            button: true,
-            label: tooltip,
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: Material(
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: Ink(
-                  decoration: BoxDecoration(gradient: t.mineGradient),
-                  child: InkWell(
-                    onTap: onPressed,
-                    child: SizedBox.square(dimension: 40, child: Icon(icon, size: 22, color: t.onMineBubble)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-    if (_editing != null) return glow(tooltip: 'Save edit', icon: Icons.check_rounded, onPressed: _send);
-    if (_empty && canRecord && ref.watch(stagedMediaProvider(widget.chatId)).isEmpty) {
-      return _scheduleGestures(IconButton(
-        tooltip: 'Record voice message',
-        style: IconButton.styleFrom(fixedSize: const Size.square(44)),
-        icon: const Icon(Icons.mic_none_rounded),
-        onPressed: _startRecording,
-      ));
-    }
-    return _scheduleGestures(glow(
-      tooltip: _scheduleAt == null ? 'Send' : 'Schedule',
-      icon: _scheduleAt == null ? Icons.arrow_upward_rounded : Icons.schedule_send_rounded,
-      onPressed: _send,
-    ));
   }
 
   /// Send (or the mic) with "Schedule message" on a long-press or right-click. The button's own
@@ -1779,38 +1749,24 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
         appBar: AppBar(
           automaticallyImplyLeading: false,
           leading: widget.showBack ? BackButton(onPressed: () => context.go('/')) : null,
-          toolbarHeight: 80,
-          centerTitle: true,
-          titleSpacing: 0,
+          titleSpacing: widget.showBack ? 0 : Space.lg,
           shape: Border(bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
-          // Who this is, centred: the avatar over the name. A tap opens the chat's info.
-          title: InkWell(
-            key: const Key('chat-header'),
-            borderRadius: BorderRadius.circular(Radii.md),
-            onTap: () => context.go('/chats/$chatId/info'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                PersonAvatar(
-                  label: title,
-                  colorKey: group ? chat.id : (other ?? chat.id),
-                  userId: group ? null : other,
-                  group: group,
-                  chatId: chat.id,
-                  chatPhotoKey: chat.avatarKey,
-                  online: otherOnline,
-                  radius: 16,
-                ),
-                const SizedBox(height: 2),
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  Flexible(
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
+          title: Row(children: [
+            PersonAvatar(
+              label: title,
+              colorKey: group ? chat.id : (other ?? chat.id),
+              userId: group ? null : other,
+              group: group,
+              chatId: chat.id,
+              chatPhotoKey: chat.avatarKey,
+              online: otherOnline,
+              radius: 20,
+            ),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Flexible(child: Text(title, overflow: TextOverflow.ellipsis, maxLines: 1, style: theme.textTheme.titleMedium)),
                   if ((chat.mutedUntil ?? 0) > DateTime.now().millisecondsSinceEpoch) ...[
                     const SizedBox(width: 6),
                     Icon(
@@ -1833,19 +1789,17 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                       ),
                     ),
                   ],
-                  const SizedBox(width: 3),
-                  Icon(Icons.arrow_forward_ios_rounded, size: 11, color: theme.colorScheme.onSurfaceVariant),
                 ]),
                 if (subtitle != null)
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
               ]),
             ),
-          ),
+          ]),
           actions: [
             IconButton(
               tooltip: 'Search in this chat ($shortcutModifier+F)',

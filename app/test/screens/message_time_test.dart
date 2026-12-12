@@ -58,7 +58,7 @@ Future<void> pumpBubble(
 /// The bubble's decorated container (the one around the text).
 Finder get bubble => find.ancestor(
       of: find.byType(LinkText),
-      matching: find.byWidgetPredicate((w) => w is Container && w.decoration is ShapeDecoration && w.constraints?.maxWidth == 520),
+      matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && w.constraints?.maxWidth == 520),
     );
 
 Finder get time => find.byKey(const Key('time-$id'));
@@ -154,14 +154,8 @@ void main() {
       expect(readIcon, findsNothing);
     });
 
-    testWidgets('mid-run, my sent message leaves its time and ticks to the last one', (tester) async {
+    testWidgets('every one of my sent messages shows its time and ticks, mid-run too', (tester) async {
       await pumpBubble(tester, lastInGroup: false, receipt: const ReadReceipt(readBy: 0, of: 1));
-      expect(time, findsNothing);
-      expect(sentIcon, findsNothing);
-    });
-
-    testWidgets('the last of my run shows its time and ticks', (tester) async {
-      await pumpBubble(tester, lastInGroup: true, receipt: const ReadReceipt(readBy: 0, of: 1));
       expect(time, findsOneWidget);
       expect(sentIcon, findsOneWidget);
     });

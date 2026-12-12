@@ -36,9 +36,9 @@ Future<void> pump(WidgetTester tester, String text, {bool forwarded = false}) =>
     ));
 
 /// The bubble container (the one capped at 520 wide).
-Decoration? decoration(WidgetTester tester) => tester
+BoxDecoration? decoration(WidgetTester tester) => tester
     .widget<Container>(find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 520))
-    .decoration;
+    .decoration as BoxDecoration?;
 
 double fontSize(WidgetTester tester, String text) => tester.widget<Text>(find.text(text)).style!.fontSize!;
 

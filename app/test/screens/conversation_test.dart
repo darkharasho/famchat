@@ -193,20 +193,13 @@ void main() {
     expect((pending.kind, pending.targetId), ('reaction', 'm1'));
   });
 
-  chatTestWidgets('a run of mine carries its ticks once, under the last message', (tester) async {
+  chatTestWidgets('each of my messages in a run carries its ticks', (tester) async {
     await open(tester, messages: [row('m1', 1, alice.userId, 'one'), row('m2', 2, alice.userId, 'two'), row('m3', 3, alice.userId, 'three')]);
-    expect(find.byKey(const Key('sent-icon')), findsOneWidget);
-    expect(find.byKey(const Key('time-m3')), findsOneWidget);
-    expect(find.byKey(const Key('time-m1')), findsNothing);
-    // Read partway: the last one is still unread.
+    expect(find.byKey(const Key('sent-icon')), findsNWidgets(3));
     await inApp(tester, () => alice.db.setMemberRead(chatId, bob.userId, 2));
     await settle(tester);
-    expect(find.byKey(const Key('read-icon')), findsNothing);
+    expect(find.byKey(const Key('read-icon')), findsNWidgets(2));
     expect(find.byKey(const Key('sent-icon')), findsOneWidget);
-    await inApp(tester, () => alice.db.setMemberRead(chatId, bob.userId, 3));
-    await settle(tester);
-    expect(find.byKey(const Key('read-icon')), findsOneWidget);
-    expect(find.byKey(const Key('sent-icon')), findsNothing);
   });
 
   chatTestWidgets('my messages before their last reply carry no ticks', (tester) async {

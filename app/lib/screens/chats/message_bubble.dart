@@ -12,13 +12,11 @@ import '../../chat/plaintext.dart';
 import '../../chat/polls.dart' show pollOf;
 import '../../gifs/gif_picker.dart';
 import '../../theme/motion.dart';
-import '../../theme/person_colors.dart' show personInk;
 import '../../theme/tokens.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/link_text.dart';
 import '../../settings/time_format.dart' show clockTime;
 import 'album_grid.dart';
-import 'bubble_border.dart';
 import 'file_bubble.dart';
 import 'photo_view.dart';
 import 'link_preview_card.dart';
@@ -473,6 +471,15 @@ class _MessageBubbleState extends State<MessageBubble> {
   bool get _reactable =>
       !widget.deleted && const {'text', 'photo', 'voice', 'gif', 'video', 'poll', 'file'}.contains(widget.message.kind) && widget.message.seq != null;
 
+  BorderRadius get _radius {
+    const big = Radius.circular(Radii.lg), small = Radius.circular(Radii.xs);
+    final top = widget.firstInGroup ? big : small;
+    // The sender's side stays tight at the bottom: the run "points" at its sender.
+    return widget.mine
+        ? BorderRadius.only(topLeft: big, bottomLeft: big, topRight: top, bottomRight: small)
+        : BorderRadius.only(topRight: big, bottomRight: big, topLeft: top, bottomLeft: small);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -495,9 +502,9 @@ class _MessageBubbleState extends State<MessageBubble> {
     final fg = mine ? t.onMineBubble : t.onTheirsBubble;
     final meta = mine ? t.mineMeta : t.theirsMeta;
     final pending = m.state == 'pending';
-    // A run shows its time (and, for mine, who has read it) once, under its last bubble; receipts
-    // count by position, so the last one speaks for the run.
-    final showTime = widget.lastInGroup || widget.starred || pending || m.state == 'failed' ||
+    // My sent messages each carry their ticks (with the time), as Telegram does; others' runs show
+    // the time once, under the last bubble.
+    final showTime = widget.lastInGroup || widget.starred || pending || m.state == 'failed' || widget.receipt != null ||
         m.scheduledFor != null || widget.reminderAt != null;
 
     // "edited" stays in the bubble; the time goes under it (below).
@@ -507,8 +514,8 @@ class _MessageBubbleState extends State<MessageBubble> {
     final timeLine = Padding(
       padding: EdgeInsets.only(
         top: 2,
-        left: mine ? 0 : widget.avatarSpace + BubbleBorder.tailWidth + Space.xs,
-        right: mine ? BubbleBorder.tailWidth : 0,
+        left: mine ? 0 : widget.avatarSpace + Space.xs,
+        right: mine ? Space.xs : 0,
       ),
       child: Row(key: Key('time-${m.id}'), mainAxisSize: MainAxisSize.min, children: [
         if (widget.starred && !widget.deleted) ...[
@@ -679,8 +686,6 @@ class _MessageBubbleState extends State<MessageBubble> {
       onSecondaryTapUp: _hasActions && hoverReactions ? (d) => _menuAt(d.globalPosition) : null,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 520),
-        // Room for the tail, kept on every bubble so a run lines up.
-        margin: bare ? null : EdgeInsets.only(left: mine ? 0 : BubbleBorder.tailWidth, right: mine ? BubbleBorder.tailWidth : 0),
         padding: visual
             ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
             : bare
@@ -688,22 +693,21 @@ class _MessageBubbleState extends State<MessageBubble> {
             : const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: bare
             ? null
-            : ShapeDecoration(
+            : BoxDecoration(
                 color: mine ? null : bg,
                 gradient: mine ? t.mineGradient : null,
-                shape: BubbleBorder(
-                  side: mine ? BorderSide.none : BorderSide(color: t.theirsBorder),
-                  mine: mine,
-                  firstInRun: widget.firstInGroup,
-                  // Photos and other edge-to-edge content stay square-cornered at the bottom.
-                  tail: !widget.lastInGroup || visual || custom != null
-                      ? BubbleTail.none
-                      : mine
-                      ? BubbleTail.right
-                      : BubbleTail.left,
-                ),
+                borderRadius: _radius,
+                border: mine ? null : Border.all(color: t.theirsBorder),
               ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (widget.senderName != null)
+            Padding(
+              padding: visual ? const EdgeInsets.fromLTRB(10, 4, 10, 6) : const EdgeInsets.only(bottom: 2),
+              child: Text(
+                widget.senderName!,
+                style: theme.textTheme.labelMedium?.copyWith(color: bare ? dim : fg, fontWeight: FontWeight.w700),
+              ),
+            ),
           if (widget.forwarded && !widget.deleted)
             Padding(
               padding: visual ? const EdgeInsets.fromLTRB(10, 2, 10, 6) : const EdgeInsets.only(bottom: 2),
@@ -723,33 +727,6 @@ class _MessageBubbleState extends State<MessageBubble> {
       ),
     );
 
-    // Reactions sit on the bubble's top corner away from the sender, as tapbacks do, ringed in the
-    // room's colour so they read against the bubble.
-    final reactions = widget.reactions.isNotEmpty && !widget.deleted;
-    final withReactions = !reactions
-        ? bubble
-        : Stack(clipBehavior: Clip.none, children: [
-            Padding(
-              padding: EdgeInsets.only(top: _reactionLift, left: mine ? _reactionOverhang : 0, right: mine ? 0 : _reactionOverhang),
-              child: bubble,
-            ),
-            Positioned(
-              top: 0,
-              left: mine ? 0 : null,
-              right: mine ? null : 0,
-              child: Wrap(spacing: 3, children: [
-                for (final e in widget.reactions.entries)
-                  _ReactionPill(
-                    emoji: e.key,
-                    count: e.value.length,
-                    mine: e.value.contains(widget.myUserId),
-                    ring: t.chatBackdrop,
-                    onTap: () => widget.onReact(e.value.contains(widget.myUserId) ? '' : e.key),
-                  ),
-              ]),
-            ),
-          ]);
-
     final row = Row(
       mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -760,27 +737,12 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: Align(alignment: Alignment.bottomLeft, child: widget.avatar ?? const SizedBox()),
           ),
         if (mine && hoverReactions) _hoverButtons(),
-        Flexible(child: withReactions),
+        Flexible(child: bubble),
         if (!mine && hoverReactions) _hoverButtons(),
       ],
     );
 
     final indent = EdgeInsets.only(left: mine ? 0 : widget.avatarSpace);
-    // A group's sender, above their run in their own colour.
-    final senderName = widget.senderName == null
-        ? null
-        : Padding(
-            padding: indent.add(const EdgeInsets.only(left: BubbleBorder.tailWidth + Space.md, bottom: 3)),
-            child: Text(
-              widget.senderName!,
-              key: Key('sender-${m.id}'),
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontFamily: kDisplayFont,
-                fontWeight: FontWeight.w600,
-                color: personInk(m.senderUserId, t.chatBackdrop),
-              ),
-            ),
-          );
     // A press anywhere else in the message (the caption, the ⋯ button) is not on an album item.
     return Listener(
       onPointerDown: (_) {
@@ -802,8 +764,21 @@ class _MessageBubbleState extends State<MessageBubble> {
         child: Column(
           crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
-            ?senderName,
             row,
+            if (widget.reactions.isNotEmpty && !widget.deleted)
+              Padding(
+                padding: indent.add(EdgeInsets.only(top: Space.xs, left: mine ? 0 : Space.sm, right: mine ? Space.sm : 0)),
+                child: Wrap(spacing: Space.xs, runSpacing: Space.xs, children: [
+                  for (final e in widget.reactions.entries)
+                    _ReactionPill(
+                      emoji: e.key,
+                      count: e.value.length,
+                      mine: e.value.contains(widget.myUserId),
+                      onTap: () => widget.onReact(e.value.contains(widget.myUserId) ? '' : e.key),
+                    ),
+                ]),
+              ),
+            // Below the reactions, so a reaction stays next to its bubble.
             if (showTime) timeLine,
             if (m.state == 'failed')
               Padding(
@@ -909,18 +884,12 @@ class _Quote extends StatelessWidget {
   }
 }
 
-/// How far reactions rise above their bubble, and reach past its side.
-const _reactionLift = 12.0, _reactionOverhang = 10.0;
-
 class _ReactionPill extends StatelessWidget {
-  const _ReactionPill({required this.emoji, required this.count, required this.mine, required this.ring, required this.onTap});
+  const _ReactionPill({required this.emoji, required this.count, required this.mine, required this.onTap});
 
   final String emoji;
   final int count;
   final bool mine;
-
-  /// The room behind the bubble: a ring of it separates the pill from the bubble it overlaps.
-  final Color ring;
   final VoidCallback onTap;
 
   @override
@@ -933,13 +902,13 @@ class _ReactionPill extends StatelessWidget {
       label: '$emoji $count${mine ? ', yours' : ''}',
       excludeSemantics: true,
       child: Material(
-        color: mine ? t.badge : s.surfaceContainerHigh,
-        shape: StadiumBorder(side: BorderSide(color: ring, width: 2, strokeAlign: BorderSide.strokeAlignOutside)),
+        color: mine ? t.badge : s.surfaceContainerLowest,
+        shape: StadiumBorder(side: BorderSide(color: mine ? t.badge : s.outlineVariant)),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Text(
               '$emoji $count',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
