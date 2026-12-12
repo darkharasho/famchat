@@ -73,8 +73,8 @@ void main() {
     final controls = await pumpFrame(tester);
     expect(find.byType(AppTitleBar), findsOneWidget);
     expect(find.text('FamChat'), findsOneWidget);
-    // The app sits below the bar.
-    expect(tester.getTopLeft(find.text('body')).dy, greaterThanOrEqualTo(tester.getSize(find.byType(AppTitleBar)).height));
+    // The bar floats over the app, which gets its height as a top inset.
+    expect(MediaQuery.paddingOf(tester.element(find.text('body'))).top, tester.getSize(find.byType(AppTitleBar)).height);
 
     await tester.tap(find.bySemanticsLabel('Minimize'));
     await tester.tap(find.bySemanticsLabel('Maximize'));
@@ -136,14 +136,15 @@ void main() {
     expect(controls.calls, isNot(contains(startsWith('startResize'))));
   });
 
-  testWidgets('the bar takes the theme surface in light and dark', (tester) async {
+  testWidgets('the bar is see-through and the screens get its height as a top inset', (tester) async {
     for (final b in Brightness.values) {
       await pumpFrame(tester, chrome: WindowChrome.linux, brightness: b);
       await tester.pumpAndSettle(); // the theme animates between brightnesses
       final material = tester.widget<Material>(
         find.descendant(of: find.byType(AppTitleBar), matching: find.byType(Material)).first,
       );
-      expect(material.color, schemeFor(b).surface);
+      expect(material.type, MaterialType.transparency);
+      expect(MediaQuery.paddingOf(tester.element(find.text('body'))).top, AppTitleBar.linuxHeight);
     }
   });
 

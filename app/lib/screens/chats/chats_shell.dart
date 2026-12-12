@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ import '../../theme/tokens.dart';
 import '../../widgets/brand_mark.dart';
 import '../../widgets/common.dart';
 import '../../widgets/person_avatar.dart';
+import '../../window/title_bar.dart';
+import '../../window/window_controls.dart';
 import '../account_providers.dart';
 import 'chat_list.dart';
 import 'conversation_view.dart';
@@ -70,23 +73,26 @@ class ChatsShell extends ConsumerWidget {
                 : ConversationView(key: ValueKey(id), chatId: id, jumpTo: jumpTo);
           }
           final listWidth = clampListWidth(ref.watch(listWidthProvider), c.maxWidth);
+          final backdrop = FamTokens.of(context).chatBackdrop;
           return Stack(fit: StackFit.expand, children: [
             Row(children: [
-              SizedBox(width: listWidth, child: _ListPane(selectedId: id)),
-              const VerticalDivider(width: 1),
+              SizedBox(width: listWidth, child: _SidebarPanel(child: _ListPane(selectedId: id, compact: true))),
               Expanded(
-                child: id == null
-                    ? const _WelcomePane()
-                    : ConversationView(key: ValueKey(id), chatId: id, showBack: false, jumpTo: jumpTo),
+                child: ColoredBox(
+                  color: backdrop,
+                  child: id == null
+                      ? const _WelcomePane()
+                      : ConversationView(key: ValueKey(id), chatId: id, showBack: false, jumpTo: jumpTo),
+                ),
               ),
             ]),
-            // The grab strip straddles the 1px line rather than taking room in the row.
-            Positioned(
-              left: listWidth + 0.5 - PaneDivider.grabWidth / 2,
-              top: 0,
-              bottom: 0,
-              child: PaneDivider(shownWidth: listWidth),
-            ),
+              // The grab strip sits on the panel's right edge; the edge itself is the line.
+              Positioned(
+                left: listWidth - PaneDivider.grabWidth / 2,
+                top: 0,
+                bottom: 0,
+                child: PaneDivider(shownWidth: listWidth, line: false),
+              ),
           ]);
         }),
       ),
@@ -94,44 +100,131 @@ class ChatsShell extends ConsumerWidget {
   }
 }
 
+/// The chat list on a wide window: a bar down the window's whole left side, from under the title
+/// bar's buttons to the bottom, with a hairline on its right. Where the window is see-through it is
+/// translucent over a blur of the desktop.
+class _SidebarPanel extends StatefulWidget {
+  const _SidebarPanel({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SidebarPanel> createState() => _SidebarPanelState();
+}
+
+class _SidebarPanelState extends State<_SidebarPanel> {
+  final _panelKey = GlobalKey();
+  // The window's, on the desktop apps; null on phones and the web.
+  final ChannelWindowControls? _window =
+      windowChromeFor(defaultTargetPlatform) == WindowChrome.system ? null : WindowControls.instance;
+  RRect? _blurred;
+  bool _translucent = false, _alive = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // After each frame's layout: the panel moves with route transitions and window resizes, and
+    // the blur follows it. Only changes go to the window.
+    if (_window != null) SchedulerBinding.instance.addPersistentFrameCallback((_) => _syncBlur());
+  }
+
+  @override
+  void dispose() {
+    _alive = false;
+    if (_blurred != null) _window?.setBlur(const []);
+    super.dispose();
+  }
+
+  void _syncBlur() {
+    if (!_alive) return;
+    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+    final area = _translucent && box != null && box.hasSize && box.attached
+        ? RRect.fromRectAndRadius(box.localToGlobal(Offset.zero) & box.size, Radius.zero)
+        : null;
+    if (area == _blurred) return;
+    _blurred = area;
+    _window?.setBlur([?area]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final translucent = _window?.translucent;
+    if (translucent == null) return _build(context, false);
+    return ValueListenableBuilder(valueListenable: translucent, builder: (context, on, _) => _build(context, on));
+  }
+
+  Widget _build(BuildContext context, bool translucent) {
+    _translucent = translucent;
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final dark = s.brightness == Brightness.dark;
+    final solid = sidebarPanel(context);
+    final color = translucent ? solid.withValues(alpha: dark ? 0.62 : 0.55) : solid;
+    // Under the title bar's buttons: the search row starts below the bar.
+    final top = MediaQuery.paddingOf(context).top;
+    final onPanel = theme.copyWith(
+      scaffoldBackgroundColor: Colors.transparent,
+      colorScheme: s.copyWith(surface: solid),
+      appBarTheme: theme.appBarTheme.copyWith(backgroundColor: Colors.transparent, scrolledUnderElevation: 0),
+    );
+    return DecoratedBox(
+      key: _panelKey,
+      decoration: BoxDecoration(
+        color: color,
+        border: Border(right: BorderSide(color: dark ? Colors.white.withValues(alpha: 0.08) : s.outlineVariant)),
+      ),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: Padding(
+          padding: EdgeInsets.only(top: top),
+          child: Theme(data: onPanel, child: widget.child),
+        ),
+      ),
+    );
+  }
+}
+
 class _ListPane extends ConsumerWidget {
-  const _ListPane({required this.selectedId});
+  const _ListPane({required this.selectedId, this.compact = false});
 
   final String? selectedId;
+
+  /// Beside a conversation: "Chats" in the bar with the buttons, not in large type under it.
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final signedIn = session is SignedIn ? session.session : null;
     final admin = signedIn?.isAdmin ?? false;
-    return Scaffold(
-      appBar: AppBar(
-        // An open chat is a route above this one, which would give the list a back arrow.
-        automaticallyImplyLeading: false,
-        title: const Wordmark(),
-        actions: [
-          IconButton(
-            tooltip: 'Search people and messages ($shortcutModifier+Shift+F)',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => context.go('/search'),
-          ),
-          IconButton(
-            tooltip: 'New chat',
-            icon: const Icon(Icons.add_comment_outlined),
-            onPressed: () => context.go('/new'),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: Space.xs, right: Space.md),
-            child: IconButton(
-              tooltip: 'Settings',
-              padding: EdgeInsets.zero,
-              icon: PersonAvatar(label: signedIn?.name ?? '?', colorKey: signedIn?.userId ?? '', userId: signedIn?.userId, radius: 17),
-              onPressed: () => context.go('/settings'),
-            ),
-          ),
-        ],
+    final actions = [
+      IconButton(
+        tooltip: 'New chat',
+        icon: const Icon(Icons.add_comment_outlined),
+        onPressed: () => context.go('/new'),
       ),
+      Padding(
+        padding: EdgeInsets.only(left: Space.xs, right: compact ? 0 : Space.md),
+        child: IconButton(
+          tooltip: 'Settings',
+          padding: EdgeInsets.zero,
+          icon: PersonAvatar(label: signedIn?.name ?? '?', colorKey: signedIn?.userId ?? '', userId: signedIn?.userId, radius: 17),
+          onPressed: () => context.go('/settings'),
+        ),
+      ),
+    ];
+    return Scaffold(
+      // Beside a conversation the buttons share a row with the search field, like a sidebar's.
+      appBar: compact
+          ? null
+          : AppBar(
+              // An open chat is a route above this one, which would give the list a back arrow.
+              automaticallyImplyLeading: false,
+              actions: actions,
+            ),
       body: Column(children: [
+        _ListHeader(title: !compact, actions: compact ? actions : null),
         if (ref.watch(notifyOfferProvider))
           NoticeCard(
             key: const Key('notify-offer'),
@@ -168,6 +261,74 @@ class _ListPane extends ConsumerWidget {
             ],
           ),
         Expanded(child: ChatList(selectedId: selectedId)),
+      ]),
+    );
+  }
+}
+
+/// "Chats" in large type, and a search field that opens search.
+class _ChatsTitle extends StatelessWidget {
+  const _ChatsTitle({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      header: true,
+      child: Text('Chats', style: theme.textTheme.displaySmall?.copyWith(fontSize: size, color: theme.colorScheme.onSurface)),
+    );
+  }
+}
+
+class _ListHeader extends StatelessWidget {
+  const _ListHeader({this.title = true, this.actions});
+
+  /// "Chats" in large type above the search field.
+  final bool title;
+
+  /// Buttons after the search field, on its row.
+  final List<Widget>? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final search = Tooltip(
+          message: 'Search people and messages ($shortcutModifier+Shift+F)',
+          child: Material(
+            // A tint of the text colour, so it reads on the page and on the window canvas alike.
+            color: s.onSurface.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(Radii.sm),
+            child: InkWell(
+              key: const Key('list-search'),
+              borderRadius: BorderRadius.circular(Radii.sm),
+              onTap: () => context.go('/search'),
+              child: Semantics(
+                button: true,
+                label: 'Search people and messages',
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 9),
+                  child: Row(children: [
+                    Icon(Icons.search_rounded, size: 20, color: s.onSurfaceVariant),
+                    const SizedBox(width: Space.sm),
+                    Text('Search', style: theme.textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.lg, actions == null ? 0 : Space.md, actions == null ? Space.lg : Space.sm, Space.sm),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (title) ...[const _ChatsTitle(size: 32), const SizedBox(height: Space.sm)],
+        Row(children: [
+          Expanded(child: search),
+          ...?actions,
+        ]),
       ]),
     );
   }

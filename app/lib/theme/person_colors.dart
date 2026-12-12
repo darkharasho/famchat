@@ -1,6 +1,6 @@
 // Every family member gets one of eight hues, the same on every device: a stable hash of their
 // user id (or a group's chat id) picks it.
-import 'dart:ui' show Color;
+import 'package:material_ui/material_ui.dart' show Color, HSLColor;
 
 import 'contrast.dart';
 
@@ -32,4 +32,16 @@ int personHueIndex(String key) {
 PersonColor personColor(String key) {
   final bg = personHues[personHueIndex(key)];
   return (bg: bg, fg: onColorFor(bg));
+}
+
+/// [key]'s hue as a text colour on [background]: darkened (on light rooms) or lightened (on dark
+/// ones) just enough to read at 4.5:1, so a sender's name keeps their colour and stays legible.
+Color personInk(String key, Color background) {
+  final hue = personHues[personHueIndex(key)];
+  final darken = luminance(background) > 0.18;
+  var hsl = HSLColor.fromColor(hue);
+  for (var i = 0; i < 40 && contrastRatio(hsl.toColor(), background) < 4.5; i++) {
+    hsl = hsl.withLightness((hsl.lightness + (darken ? -0.02 : 0.02)).clamp(0.0, 1.0));
+  }
+  return hsl.toColor();
 }

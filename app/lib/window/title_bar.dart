@@ -51,12 +51,44 @@ class WindowFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final chrome = this.chrome ?? windowChromeFor(defaultTargetPlatform);
     if (chrome == WindowChrome.system) return child;
-    return Column(children: [
-      AppTitleBar(chrome: chrome, controls: controls ?? WindowControls.instance),
-      // Its own semantics container: the routes block the semantics of whatever was painted before them
-      // in theirs, which would hide the title bar from screen readers.
-      Expanded(child: Semantics(container: true, child: child)),
-    ]);
+    final controls = this.controls ?? WindowControls.instance;
+    final corners = controls is ChannelWindowControls ? controls.cornerRadius : null;
+    if (corners == null) return _framed(controls, chrome);
+    // As SAI's frameless window: the app rounds itself, the desktop showing past its corners.
+    return ValueListenableBuilder(
+      valueListenable: corners,
+      child: _framed(controls, chrome),
+      // Always the clip, idle at 0: swapping it in and out would rebuild the whole app.
+      builder: (context, radius, framed) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+        child: framed,
+      ),
+    );
+  }
+
+  Widget _framed(WindowControls controls, WindowChrome chrome) {
+    // The bar floats over the top of the screens, which see it as a top inset (as a phone's status
+    // bar): app bars run up under it, and the chat list's panel reaches the window's top.
+    return ListenableBuilder(
+      listenable: controls.fullScreen,
+      builder: (context, _) {
+        final height = controls.fullScreen.value ? 0.0 : AppTitleBar.heightOf(chrome);
+        final mq = MediaQuery.of(context);
+        return Stack(children: [
+          MediaQuery(
+            data: mq.copyWith(
+              padding: mq.padding.copyWith(top: mq.padding.top + height),
+              viewPadding: mq.viewPadding.copyWith(top: mq.viewPadding.top + height),
+            ),
+            // Its own semantics container: the routes block the semantics of whatever was painted
+            // before them in theirs, which would hide the title bar from screen readers.
+            child: Semantics(container: true, child: child),
+          ),
+          Positioned(top: 0, left: 0, right: 0, child: AppTitleBar(chrome: chrome, controls: controls)),
+        ]);
+      },
+    );
   }
 }
 
@@ -68,12 +100,18 @@ class AppTitleBar extends StatelessWidget {
 
   static const macosHeight = 28.0, windowsHeight = 32.0, linuxHeight = 38.0;
 
+  static double heightOf(WindowChrome chrome) => switch (chrome) {
+        WindowChrome.macos => macosHeight,
+        WindowChrome.windows => windowsHeight,
+        WindowChrome.linux => linuxHeight,
+        WindowChrome.system => 0,
+      };
+
   /// Room for the traffic lights, which sit over the band's left end.
   static const macosLeading = 80.0;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: Listenable.merge([controls.maximized, controls.fullScreen]),
       builder: (context, _) {
@@ -83,8 +121,9 @@ class AppTitleBar extends StatelessWidget {
         return Semantics(
           container: true,
           explicitChildNodes: true,
+          // See-through: the screen under it shows, so the bar and the screen read as one.
           child: Material(
-            color: scheme.surface,
+            type: MaterialType.transparency,
             child: switch (chrome) {
               WindowChrome.macos => SizedBox(
                   height: macosHeight,

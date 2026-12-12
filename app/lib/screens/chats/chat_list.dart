@@ -140,19 +140,35 @@ class _ChatListState extends ConsumerState<ChatList> {
             unread: archived.where((i) => i.looksUnread).length,
             onTap: () => setState(() => _showArchived = true),
           );
-    final lead = header == null ? 0 : 1;
+    // Pinned chats sit above the list as big avatars (not in the archive, where pins are rare).
+    final pinned = showArchived ? const <ChatListItem>[] : [for (final i in shown) if (i.pinned) i];
+    final rows = pinned.isEmpty ? shown : [for (final i in shown) if (!i.pinned) i];
+    final leads = [
+      if (pinned.isNotEmpty)
+        _PinnedGrid(
+          items: pinned,
+          users: users,
+          online: online,
+          me: me,
+          selectedId: widget.selectedId,
+          onMenu: (item, at) => _menu(item, false, at: at),
+        ),
+      ?header,
+    ];
     return ListView.builder(
       padding: EdgeInsets.only(top: Space.xs, bottom: Space.xs + MediaQuery.paddingOf(context).bottom),
-      itemCount: shown.length + lead,
+      itemCount: rows.length + leads.length,
       itemBuilder: (context, i) {
-        if (i < lead) return header!;
-        final item = shown[i - lead];
+        if (i < leads.length) return leads[i];
+        final item = rows[i - leads.length];
         return _ChatTile(
           item: item,
           users: users,
           online: online,
           me: me,
           selected: item.chat.id == widget.selectedId,
+          // The hairline under a row, except the last.
+          divider: i < rows.length + leads.length - 1,
           onMenu: (at) => _menu(item, showArchived, at: at),
         );
       },
@@ -221,7 +237,11 @@ class _ChatTile extends StatelessWidget {
     required this.me,
     required this.selected,
     required this.onMenu,
+    this.divider = false,
   });
+
+  /// A hairline under the row's text, inset past the avatar.
+  final bool divider;
 
   /// Opens the chat's menu: at a pointer position (right click), or as a sheet (null).
   final void Function(Offset? at) onMenu;
@@ -233,6 +253,25 @@ class _ChatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    // The open chat is a solid pill in your own messages' colour, its text and icons in their ink.
+    final t = FamTokens.of(context);
+    final tileColor = selected ? t.mineBubble : null;
+    if (selected) {
+      final ink = t.onMineBubble;
+      final soft = ink.withValues(alpha: 0.82);
+      final tinted = theme.copyWith(
+        colorScheme: s.copyWith(onSurface: ink, onSurfaceVariant: soft, outlineVariant: Colors.transparent, error: ink),
+        textTheme: theme.textTheme.apply(bodyColor: ink, displayColor: ink),
+        extensions: [...theme.extensions.values.where((e) => e is! FamTokens), t.copyWith(badge: ink, onBadge: t.mineBubble)],
+      );
+      return Theme(data: tinted, child: Builder(builder: (context) => _tile(context, tileColor)));
+    }
+    return _tile(context, tileColor);
+  }
+
+  Widget _tile(BuildContext context, Color? tileColor) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final t = FamTokens.of(context);
@@ -247,7 +286,6 @@ class _ChatTile extends StatelessWidget {
     final muted = (item.chat.mutedUntil ?? 0) > DateTime.now().millisecondsSinceEpoch;
     // Shown unless new messages came in since: those are what the person needs to see.
     final draft = unread ? null : item.chat.draft?.replaceAll('\n', ' ');
-    final tileColor = selected ? theme.listTileTheme.selectedTileColor : null;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 1),
       child: Material(
@@ -262,7 +300,7 @@ class _ChatTile extends StatelessWidget {
             button: true,
             selected: selected,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: Space.md),
               child: Row(children: [
                 PersonAvatar(
                   label: title,
@@ -278,6 +316,7 @@ class _ChatTile extends StatelessWidget {
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const SizedBox(height: 10),
                     Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                       Expanded(
                         child: Row(children: [
@@ -370,10 +409,187 @@ class _ChatTile extends StatelessWidget {
                         ),
                       ],
                     ]),
+                    const SizedBox(height: 10),
+                    // Hidden on the selected row, whose fill already marks it.
+                    Divider(height: 0.5, thickness: 0.5, color: divider && !selected ? s.outlineVariant : Colors.transparent),
                   ]),
                 ),
               ]),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pinned chats: a grid of big avatars with their names, unread counts and, when something new
+/// came in, the latest message in a small bubble above the avatar.
+class _PinnedGrid extends StatelessWidget {
+  const _PinnedGrid({
+    required this.items,
+    required this.users,
+    required this.online,
+    required this.me,
+    required this.selectedId,
+    required this.onMenu,
+  });
+
+  final List<ChatListItem> items;
+  final Map<String, UserRow> users;
+  final Set<String> online;
+  final String? me;
+  final String? selectedId;
+  final void Function(ChatListItem item, Offset? at) onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final columns = (c.maxWidth / 124).floor().clamp(3, 5);
+      final width = (c.maxWidth - Space.sm * 2) / columns;
+      // Room above for the preview bubbles, when any shows.
+      final anySay = items.any((i) => i.looksUnread && i.unread > 0);
+      return Padding(
+        key: const Key('pinned-chats'),
+        padding: EdgeInsets.fromLTRB(Space.sm, anySay ? Space.xxl : Space.xs, Space.sm, Space.sm),
+        child: Wrap(runSpacing: anySay ? Space.xxl : Space.sm, children: [
+          for (final item in items)
+            SizedBox(
+              width: width,
+              child: _PinnedTile(
+                item: item,
+                users: users,
+                online: online,
+                me: me,
+                selected: item.chat.id == selectedId,
+                onMenu: (at) => onMenu(item, at),
+              ),
+            ),
+        ]),
+      );
+    });
+  }
+}
+
+class _PinnedTile extends StatelessWidget {
+  const _PinnedTile({
+    required this.item,
+    required this.users,
+    required this.online,
+    required this.me,
+    required this.selected,
+    required this.onMenu,
+  });
+
+  final ChatListItem item;
+  final Map<String, UserRow> users;
+  final Set<String> online;
+  final String? me;
+  final bool selected;
+  final void Function(Offset? at) onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final t = FamTokens.of(context);
+    final title = chatTitle(item.chat, item.members, users, me);
+    final other = otherMember(item.chat, item.members, me);
+    final group = item.chat.kind == 'group';
+    final muted = (item.chat.mutedUntil ?? 0) > DateTime.now().millisecondsSinceEpoch;
+    final say = item.unread > 0 ? preview(item.last, users, me, changes: item.lastChanges) : null;
+    const radius = 34.0;
+    final tileColor = selected ? theme.listTileTheme.selectedTileColor : null;
+    final ring = tileColor == null ? s.surface : Color.alphaBlend(tileColor, s.surface);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: [title, 'pinned', if (item.unread > 0) '${item.unread} unread', ?say].join(', '),
+      excludeSemantics: true,
+      child: Material(
+        color: tileColor ?? Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.md),
+        child: InkWell(
+          key: Key('pinned-${item.chat.id}'),
+          borderRadius: BorderRadius.circular(Radii.md),
+          onTap: () => context.go('/chats/${item.chat.id}'),
+          onLongPress: () => onMenu(null),
+          onSecondaryTapUp: (d) => onMenu(d.globalPosition),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.sm),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                PersonAvatar(
+                  label: title,
+                  colorKey: group ? item.chat.id : (other ?? item.chat.id),
+                  userId: group ? null : other,
+                  group: group,
+                  chatId: item.chat.id,
+                  chatPhotoKey: item.chat.avatarKey,
+                  online: other != null && online.contains(other),
+                  radius: radius,
+                  ringColor: ring,
+                ),
+                if (say != null)
+                  Positioned(
+                    bottom: radius * 2 + 4,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 112),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: s.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(Radii.sm),
+                          border: Border.all(color: s.outlineVariant, width: 0.5),
+                          boxShadow: [BoxShadow(color: s.shadow.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          child: Text(
+                            say,
+                            key: Key('pinned-say-${item.chat.id}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(color: s.onSurface),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (item.unread > 0 || (item.unread == 0 && item.chat.markedUnread))
+                  Positioned(
+                    top: -2,
+                    right: -4,
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: muted ? s.outline : t.badge,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: ring, width: 2.5),
+                      ),
+                      child: item.unread > 0
+                          ? Text(
+                              '${item.unread}',
+                              style: theme.textTheme.labelSmall?.copyWith(color: muted ? s.surface : t.onBadge, fontWeight: FontWeight.w700),
+                            )
+                          : null,
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontFamily: kDisplayFont,
+                  fontWeight: item.looksUnread ? FontWeight.w700 : FontWeight.w500,
+                  color: s.onSurface,
+                ),
+              ),
+            ]),
           ),
         ),
       ),

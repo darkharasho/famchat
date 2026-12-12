@@ -1,0 +1,311 @@
+<!doctype html>
+<!--
+  Design reference: the iMessage-style layout in FamChat's own language (Porch light preset,
+  Familjen Grotesk + Atkinson Hyperlegible Next, person hues). Open in a browser; fonts load from
+  app/assets/fonts. Colours mirror app/lib/theme/palette.dart and presets.dart.
+-->
+<html lang="en"><head><meta charset="utf-8"><title>FamChat: iMessage-style layout</title><style>
+@font-face{font-family:Familjen;src:url(../../app/assets/fonts/FamiljenGrotesk-Medium.ttf);font-weight:500}
+@font-face{font-family:Familjen;src:url(../../app/assets/fonts/FamiljenGrotesk-SemiBold.ttf);font-weight:600}
+@font-face{font-family:Familjen;src:url(../../app/assets/fonts/FamiljenGrotesk-Bold.ttf);font-weight:700}
+@font-face{font-family:Atkinson;src:url(../../app/assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf);font-weight:400}
+@font-face{font-family:Atkinson;src:url(../../app/assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf);font-weight:500}
+@font-face{font-family:Atkinson;src:url(../../app/assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf);font-weight:700}
+
+*{box-sizing:border-box;margin:0;padding:0}
+/* Day: Porch light. */
+.day{
+  --surface:#F6F4FA; --backdrop:#EFECF5; --bar:rgba(246,244,250,.92); --line:#DCD6E6;
+  --ink:#1F1A2E; --muted:#5B536C; --primary:#2E2550; --selected:#E6E0F5;
+  --mine-a:#B83A1A; --mine-b:#9E3A8C; --on-mine:#fff; --mine-meta:#F7EFEA;
+  --theirs:#FFFFFF; --on-theirs:#1F1A2E; --chip:#FFFFFF; --field:#FFFFFF; --soft:#E8E4F0;
+  --link:#4B44C6; --presence:#2E9E5B;
+}
+/* Evening. */
+.evening{
+  --surface:#1B1626; --backdrop:#1B1626; --bar:rgba(34,28,47,.94); --line:#433957;
+  --ink:#EFEAF7; --muted:#BDB4CC; --primary:#FFA48A; --selected:#3E3460;
+  --mine-a:#A63A0E; --mine-b:#7A3AA8; --on-mine:#fff; --mine-meta:#F7EFEA;
+  --theirs:#2F2740; --on-theirs:#EFEAF7; --chip:#372E4A; --field:#221C2F; --soft:#2F2740;
+  --link:#B9B3FF; --presence:#5BD08A;
+}
+/* Person hues (person_colors.dart). */
+.h0{background:#F0A93B;color:#1F1A2E}.h1{background:#E9765F;color:#1F1A2E}.h2{background:#5A53D2;color:#fff}.h3{background:#3F9A69;color:#fff}
+.h4{background:#8A4797;color:#fff}.h5{background:#54A9DC;color:#1F1A2E}.h6{background:#DB6191;color:#1F1A2E}.h7{background:#1E7880;color:#fff}
+.n0{color:#B5700A}.n1{color:#B8452E}.n2{color:#4B44C6}.n3{color:#2E7D52}.n6{color:#B03A6A}.n7{color:#1E7880}
+.evening .n0{color:#F0A93B}.evening .n1{color:#F49A86}.evening .n2{color:#B9B3FF}.evening .n3{color:#6FCB97}.evening .n6{color:#F08DB4}.evening .n7{color:#5CC2C9}
+
+body{background:#D9D4E3;font-family:Atkinson,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:40px;display:flex;flex-direction:column;align-items:center;gap:48px}
+.phones{display:flex;gap:40px}
+.phone{width:390px;height:820px;border-radius:50px;border:10px solid #1F1A2E;overflow:hidden;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);position:relative;box-shadow:0 30px 60px rgba(46,37,80,.28)}
+.status{height:46px;flex-shrink:0;display:flex;justify-content:space-between;align-items:center;padding:0 30px;font:600 15px Familjen}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:118px;height:33px;background:#000;border-radius:20px}
+.av{border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 15px Familjen;flex-shrink:0;position:relative}
+.av svg{width:55%;height:55%;fill:currentColor}
+.presence{position:absolute;right:-1px;bottom:-1px;width:28%;height:28%;border-radius:50%;background:var(--presence);border:2.5px solid var(--surface)}
+
+/* --- chat list --- */
+.listbar{display:flex;justify-content:space-between;align-items:center;padding:6px 18px 0}
+.iconbtn{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--primary)}
+.iconbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.me-av{width:34px;height:34px;font-size:13px}
+h1{font:700 34px/1.1 Familjen;letter-spacing:-.4px;padding:6px 18px 10px}
+.search{margin:0 16px 14px;background:var(--soft);border-radius:12px;padding:9px 12px;color:var(--muted);font-size:16px;display:flex;gap:8px;align-items:center}
+.search svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2}
+.pins{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:22px 16px 16px}
+.pin{display:flex;flex-direction:column;align-items:center;gap:7px;font:500 13px Familjen;color:var(--ink);position:relative}
+.pin .av{width:76px;height:76px;font-size:27px}
+.pin .say{position:absolute;top:-22px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:2;background:var(--theirs);color:var(--on-theirs);font:400 12px Atkinson;padding:4px 9px;border-radius:12px;box-shadow:0 2px 8px rgba(31,26,46,.12)}
+.pin .count{position:absolute;top:0;right:14px;min-width:22px;height:22px;border-radius:11px;background:linear-gradient(135deg,var(--mine-a),var(--mine-b));color:#fff;font:700 12px Familjen;display:flex;align-items:center;justify-content:center;padding:0 6px;border:2.5px solid var(--surface)}
+.row{display:flex;gap:12px;padding:0 0 0 16px;align-items:center}
+.row .av{width:52px;height:52px;font-size:19px}
+.row .body{flex:1;min-width:0;border-bottom:.5px solid var(--line);padding:11px 16px 11px 0}
+.row:last-child .body{border-bottom:0}
+.row .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.row .name{font:600 17px Familjen}
+.row .time{color:var(--muted);font:500 13px Familjen;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .bottom{display:flex;gap:10px;align-items:flex-start;margin-top:1px}
+.row .prev{flex:1;color:var(--muted);font-size:15px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row.unread .prev{color:var(--ink)}
+.badge{min-width:20px;height:20px;border-radius:10px;background:linear-gradient(135deg,var(--mine-a),var(--mine-b));color:#fff;font:700 12px Familjen;display:flex;align-items:center;justify-content:center;padding:0 6px;margin-top:2px}
+.row.sel{background:var(--selected);border-radius:12px;margin:0 8px;padding-left:8px}
+.row.sel .body{border-bottom-color:transparent}
+
+/* --- conversation --- */
+.chead{flex-shrink:0;display:grid;grid-template-columns:72px 1fr 72px;align-items:center;padding:2px 10px 9px;background:var(--bar);border-bottom:.5px solid var(--line);backdrop-filter:blur(20px)}
+.back{display:flex;align-items:center;gap:1px;color:var(--primary)}
+.back svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.back b{font:700 12px Familjen;background:var(--primary);color:var(--surface);border-radius:10px;padding:2px 7px}
+.who-head{display:flex;flex-direction:column;align-items:center;gap:3px}
+.who-head .av{width:40px;height:40px}
+.who-head .t{font:600 13px Familjen;display:flex;align-items:center;gap:3px}
+.who-head .t small{color:var(--muted);font-weight:500}
+.chead .info{justify-self:end}
+.thread{flex:1;min-height:0;overflow:hidden;background:var(--backdrop);padding:10px 14px 6px;display:flex;flex-direction:column;justify-content:flex-end;font-size:16.5px;line-height:1.34}
+.thread>*{flex-shrink:0}
+.stamp{text-align:center;color:var(--muted);font:500 12px Familjen;margin:12px 0 8px}
+.stamp b{font-weight:700}
+.sender{font:600 12.5px Familjen;margin:12px 0 3px 48px}
+.line{display:flex;align-items:flex-end;gap:8px;margin-top:2px}
+.line.me{justify-content:flex-end}
+.line .av{width:30px;height:30px;font-size:12px}
+.gap{width:30px;flex-shrink:0}
+.bw{position:relative;max-width:74%}
+.b{padding:8px 13px;border-radius:20px;position:relative;isolation:isolate}
+.in .b{background:var(--theirs);color:var(--on-theirs)}
+.me .b{background:linear-gradient(135deg,var(--mine-a),var(--mine-b));color:var(--on-mine)}
+/* The tail: a curl in the bubble's end colour, cut by a backdrop-coloured scoop. */
+.b.tail::before,.b.tail::after{content:"";position:absolute;bottom:0;z-index:-1}
+.in .b.tail::before{left:-7px;width:20px;height:20px;background:var(--theirs);border-bottom-right-radius:16px 14px}
+.in .b.tail::after{left:-10px;width:10px;height:20px;background:var(--backdrop);border-bottom-right-radius:10px}
+.me .b.tail::before{right:-7px;width:20px;height:20px;background:var(--mine-b);border-bottom-left-radius:16px 14px}
+.me .b.tail::after{right:-10px;width:10px;height:20px;background:var(--backdrop);border-bottom-left-radius:10px}
+.time{font:500 11.5px Familjen;color:var(--muted);font-variant-numeric:tabular-nums;margin:3px 6px 0 48px}
+.me-meta{text-align:right;font:500 11.5px Familjen;color:var(--muted);margin:3px 4px 0 0;display:flex;justify-content:flex-end;gap:5px;align-items:center}
+.me-meta svg{width:14px;height:14px;fill:none;stroke:var(--link);stroke-width:2.2;stroke-linecap:round}
+.tap{position:absolute;top:-15px;right:-12px;height:26px;min-width:26px;padding:0 7px;border-radius:13px;background:var(--chip);border:2.5px solid var(--backdrop);display:flex;align-items:center;gap:3px;font:700 12px Familjen;color:var(--ink);z-index:2;box-shadow:0 1px 4px rgba(31,26,46,.12)}
+.tap.mine{background:linear-gradient(135deg,var(--mine-a),var(--mine-b));color:#fff}
+.photo{width:236px;height:176px;border-radius:20px;overflow:hidden;position:relative;background:linear-gradient(180deg,#3E2752 0%,#7A3A5C 45%,#E1855C 80%)}
+.photo .sun{position:absolute;left:150px;top:96px;width:56px;height:56px;border-radius:50%;background:#FFD27A}
+.photo .hill{position:absolute;left:-30px;right:-30px;bottom:-60px;height:120px;border-radius:50% 50% 0 0;background:#251D40}
+.voice{display:flex;align-items:center;gap:10px;padding:8px 14px 8px 8px}
+.play{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.95);display:flex;align-items:center;justify-content:center}
+.play::after{content:"";margin-left:3px;border-left:11px solid var(--mine-a);border-top:7px solid transparent;border-bottom:7px solid transparent}
+.wave{display:flex;gap:2.5px;align-items:center;height:24px}
+.wave i{width:3px;border-radius:2px;background:rgba(255,255,255,.95)}
+.wave i.dim{background:rgba(255,255,255,.42)}
+.voice small{font:500 12.5px Familjen;color:var(--mine-meta);font-variant-numeric:tabular-nums}
+.typing{background:var(--theirs);border-radius:20px;padding:12px 14px;display:flex;gap:5px}
+.typing i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.typing i:nth-child(1){opacity:.45}.typing i:nth-child(2){opacity:.7}
+.compose{flex-shrink:0;display:flex;align-items:flex-end;gap:8px;padding:8px 12px 28px;background:var(--backdrop)}
+.plus{width:36px;height:36px;border-radius:50%;background:var(--soft);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.plus svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.field{flex:1;min-height:36px;border-radius:18px;background:var(--field);border:1px solid var(--line);padding:0 6px 0 14px;display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:16px}
+.field .tools{display:flex;gap:2px}
+.field .tools span{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.field svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.send{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--mine-a),var(--mine-b));display:flex;align-items:center;justify-content:center;color:#fff}
+.send svg{stroke:#fff;width:18px;height:18px}
+.cap{color:#4A4258;font:500 14px Familjen;text-align:center;margin-top:12px}
+
+/* --- desktop --- */
+.win{width:1180px;height:740px;border-radius:14px;overflow:hidden;display:flex;box-shadow:0 40px 80px rgba(20,14,34,.5),0 0 0 .5px rgba(255,255,255,.1);color:var(--ink)}
+.side{width:340px;background:#221C2F;border-right:.5px solid var(--line);display:flex;flex-direction:column}
+.side .listbar{padding:16px 16px 0}
+.side h1{font-size:26px;padding:8px 16px 10px}
+.side .pins{padding:22px 12px 14px}
+.side .pin .av{width:60px;height:60px;font-size:22px}
+.side .pin .count{right:16px;border-color:#221C2F}
+.side .pin .say{border:.5px solid var(--line)}
+.side .presence{border-color:#221C2F}
+.side .search{margin:0 12px 12px;padding:7px 10px;font-size:14px}
+.side .row{padding-left:12px}
+.side .row .av{width:44px;height:44px;font-size:16px}
+.side .row .name{font-size:15px}
+.side .row .prev{font-size:13.5px}
+.side .row .body{padding:9px 12px 9px 0}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.main{flex:1;display:flex;flex-direction:column;background:var(--backdrop);min-width:0}
+.main .chead{grid-template-columns:120px 1fr 120px;padding:10px 16px 10px}
+.main .who-head .av{width:34px;height:34px}
+.main .thread{padding:10px 0 6px}
+.col{width:100%;max-width:760px;margin:0 auto;padding:0 24px;display:flex;flex-direction:column}
+.main .thread{font-size:15px}
+.main .bw{max-width:62%}
+.main .photo{width:220px;height:164px}
+.album{display:flex;gap:4px}
+.album .photo:nth-child(2){background:linear-gradient(180deg,#1F3A55 0%,#2F7A78 55%,#9FD9B9 100%)}
+.album .photo:nth-child(2) .sun{background:#F2F0D8;left:40px;top:40px;width:36px;height:36px}
+.album .photo:nth-child(2) .hill{background:#142636}
+.game{width:270px;border-radius:20px;overflow:hidden;background:var(--theirs);border:1px solid var(--line)}
+.board{height:110px;background:#251E36;position:relative;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(4,1fr);gap:1px;padding:8px}
+.board i{background:#2F2740;border-radius:3px}
+.board i.a{background:#F0A93B}.board i.b{background:#5A53D2}.board i.c{background:#DB6191}
+.game .meta{padding:10px 14px}
+.game .meta b{font:600 15px Familjen;display:block}
+.game .meta span{color:var(--muted);font-size:13px}
+.game .act{border-top:.5px solid var(--line);padding:10px;text-align:center;font:600 14px Familjen;color:var(--primary)}
+.picker{position:absolute;left:-4px;top:-60px;display:flex;gap:4px;padding:6px 8px;border-radius:24px;background:var(--chip);box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:6;white-space:nowrap}
+.picker span{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:21px}
+.picker span.on{background:linear-gradient(135deg,var(--mine-a),var(--mine-b))}
+.picker span.more{font:600 20px Familjen;color:var(--muted)}
+.lift{transform:scale(1.02);filter:drop-shadow(0 8px 18px rgba(0,0,0,.4))}
+.dim-rest .line:not(.focus),.dim-rest .sender:not(.focus),.dim-rest .stamp,.dim-rest .time,.dim-rest .me-meta{opacity:.38}
+.main .compose{padding:10px 0 16px}
+.main .compose .col{flex-direction:row;align-items:flex-end;gap:10px}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="group" viewBox="0 0 24 24"><path d="M12 12.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6Zm-6 .8a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8Zm12 0a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8ZM12 14c-3 0-6 1.5-6 3.6V19h12v-1.4C18 15.5 15 14 12 14Zm-7.4.6C2.7 14.9 1 16 1 17.4V19h3.6v-1.4c0-1.1.4-2.1 1.2-2.9l-1.2-.1Zm14.8 0-1.2.1c.8.8 1.2 1.8 1.2 2.9V19H23v-1.6c0-1.4-1.7-2.5-3.6-2.8Z"/></symbol>
+</defs></svg>
+
+<div class="phones day">
+  <div>
+  <div class="phone">
+    <div class="island"></div>
+    <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="listbar">
+      <div class="av me-av h7">M</div>
+      <div style="display:flex;gap:4px">
+        <span class="iconbtn"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/></svg></span>
+      </div>
+    </div>
+    <h1>Chats</h1>
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</div>
+    <div class="pins">
+      <div class="pin"><div class="av h1"><svg><use href="#group"/></svg></div>Sunday dinner</div>
+      <div class="pin"><div class="say">Bring the album!</div><div class="av h3">GR<span class="presence"></span></div>Grandma Rose<span class="count">2</span></div>
+      <div class="pin"><div class="av h5">D</div>Dad</div>
+    </div>
+    <div class="row unread"><div class="av h5"><svg><use href="#group"/></svg></div><div class="body"><div class="top"><span class="name">Cousins</span><span class="time">07:58</span></div><div class="bottom"><span class="prev">Alex: rematch on Dots and Boxes tonight?</span><span class="badge">2</span></div></div></div>
+    <div class="row"><div class="av h1">S<span class="presence"></span></div><div class="body"><div class="top"><span class="name">Sam</span><span class="time">Sun</span></div><div class="bottom"><span class="prev">You: I'll pick you up</span></div></div></div>
+    <div class="row"><div class="av h7">L</div><div class="body"><div class="top"><span class="name">Lily</span><span class="time">Fri</span></div><div class="bottom"><span class="prev">Voice message, 0:24</span></div></div></div>
+    <div class="row"><div class="av h6">A</div><div class="body"><div class="top"><span class="name">Aunt May</span><span class="time">12/2/26</span></div><div class="bottom"><span class="prev">Loved the pictures of the kids</span></div></div></div>
+  </div>
+  <div class="cap">Chats: large title, pinned people, unread counts in the porch glow</div>
+  </div>
+
+  <div>
+  <div class="phone">
+    <div class="island"></div>
+    <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="chead">
+      <div class="back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><b>2</b></div>
+      <div class="who-head"><div class="av h1"><svg><use href="#group"/></svg></div><div class="t">Sunday dinner <small>›</small></div></div>
+      <div class="info"></div>
+    </div>
+    <div class="thread">
+      <div class="stamp"><b>Today</b> 09:12</div>
+      <div class="sender n1">Sam</div>
+      <div class="line in"><div class="gap"></div><div class="bw"><div class="photo"><span class="sun"></span><span class="hill"></span></div><span class="tap">❤️ 2</span></div></div>
+      <div class="line in"><div class="av h1">S</div><div class="bw"><div class="b tail">View from the train this morning</div></div></div>
+      <div class="sender n3">Grandma Rose</div>
+      <div class="line in"><div class="av h3">GR</div><div class="bw"><div class="b tail">Beautiful! Safe travels, love</div></div></div>
+      <div class="time">09:41</div>
+      <div class="line me" style="margin-top:14px"><div class="bw"><div class="b">Dinner at 6. I'll set a plate for Uncle Joe.</div></div></div>
+      <div class="line me"><div class="bw"><div class="b tail">Can someone pick up bread on the way?</div><span class="tap" style="left:-12px;right:auto">👍</span></div></div>
+      <div class="line me" style="margin-top:6px"><div class="bw"><div class="b tail voice"><span class="play"></span><span class="wave">
+        <i style="height:7px"></i><i style="height:13px"></i><i style="height:19px"></i><i style="height:10px"></i><i style="height:22px"></i><i style="height:15px"></i><i style="height:8px"></i><i class="dim" style="height:17px"></i><i class="dim" style="height:23px"></i><i class="dim" style="height:11px"></i><i class="dim" style="height:6px"></i><i class="dim" style="height:14px"></i><i class="dim" style="height:19px"></i><i class="dim" style="height:9px"></i><i class="dim" style="height:13px"></i><i class="dim" style="height:6px"></i>
+      </span><small>0:12</small></div></div></div>
+      <div class="me-meta"><svg viewBox="0 0 24 24"><path d="m2 13 4 4 8-9"/><path d="m10 16 1 1 8-9"/></svg>Seen by 3</div>
+      <div class="sender n2" style="color:var(--muted);font-weight:500">Dad is typing</div>
+      <div class="line in"><div class="av h5">D</div><div class="typing"><i></i><i></i><i></i></div></div>
+    </div>
+    <div class="compose">
+      <span class="plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <div class="field"><span>Message</span><span class="tools">
+        <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1.8 2 5.2 2 7 0"/><path d="M9 10h.01M15 10h.01"/></svg></span>
+        <span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+      </span></div>
+    </div>
+  </div>
+  <div class="cap">Conversation: curled tails on the last bubble, names in each person's colour</div>
+  </div>
+</div>
+
+<div class="evening">
+<div class="win">
+  <div class="side">
+    <div class="listbar"><div class="lights"><i></i><i></i><i></i></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="iconbtn"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/></svg></span>
+        <div class="av me-av h7" style="width:28px;height:28px;font-size:11px">M</div>
+      </div>
+    </div>
+    <h1>Chats</h1>
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</div>
+    <div class="pins">
+      <div class="pin"><div class="av h1"><svg><use href="#group"/></svg></div>Sunday dinner</div>
+      <div class="pin"><div class="say">Bring the album!</div><div class="av h3">GR<span class="presence"></span></div>Grandma Rose<span class="count">2</span></div>
+      <div class="pin"><div class="av h5">D</div>Dad</div>
+    </div>
+    <div class="row sel"><div class="av h1"><svg><use href="#group"/></svg></div><div class="body"><div class="top"><span class="name">Sunday dinner</span><span class="time">09:45</span></div><div class="bottom"><span class="prev">Dad is typing…</span></div></div></div>
+    <div class="row unread"><div class="av h5"><svg><use href="#group"/></svg></div><div class="body"><div class="top"><span class="name">Cousins</span><span class="time">07:58</span></div><div class="bottom"><span class="prev">Alex: rematch on Dots and Boxes tonight?</span><span class="badge">2</span></div></div></div>
+    <div class="row"><div class="av h1">S<span class="presence"></span></div><div class="body"><div class="top"><span class="name">Sam</span><span class="time">Sun</span></div><div class="bottom"><span class="prev">You: I'll pick you up</span></div></div></div>
+    <div class="row"><div class="av h7">L</div><div class="body"><div class="top"><span class="name">Lily</span><span class="time">Fri</span></div><div class="bottom"><span class="prev">Voice message, 0:24</span></div></div></div>
+  </div>
+  <div class="main">
+    <div class="chead">
+      <div></div>
+      <div class="who-head"><div class="av h1"><svg><use href="#group"/></svg></div><div class="t">Sunday dinner <small>5 members</small></div></div>
+      <div class="info" style="display:flex;gap:4px">
+        <span class="iconbtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <span class="iconbtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg></span>
+      </div>
+    </div>
+    <div class="thread dim-rest"><div class="col">
+      <div class="stamp"><b>Today</b> 09:12</div>
+      <div class="sender n1">Sam</div>
+      <div class="line in"><div class="gap"></div><div class="bw">
+        <div class="album"><div class="photo"><span class="sun"></span><span class="hill"></span></div><div class="photo"><span class="sun"></span><span class="hill"></span></div></div>
+        </div></div>
+      <div class="line in"><div class="av h1">S</div><div class="bw"><div class="b tail">View from the train this morning</div></div></div>
+      <div class="sender n3 focus">Grandma Rose</div>
+      <div class="line in focus"><div class="av h3">GR</div><div class="bw lift"><div class="b tail">Beautiful! Safe travels, love</div><span class="tap">❤️</span>
+        <div class="picker"><span class="on">❤️</span><span>👍</span><span>👎</span><span>😂</span><span>‼️</span><span>❓</span><span class="more">+</span></div></div></div>
+      <div class="time">09:41</div>
+      <div class="line me" style="margin-top:14px"><div class="bw"><div class="b">Dinner at 6. I'll set a plate for Uncle Joe.</div></div></div>
+      <div class="line me"><div class="bw"><div class="b tail">Can someone pick up bread on the way?</div></div></div>
+      <div class="line me" style="margin-top:8px"><div class="bw"><div class="game">
+        <div class="board"><i class="a"></i><i class="a"></i><i></i><i></i><i class="b"></i><i></i><i></i><i class="c"></i><i></i><i></i><i></i><i class="b"></i><i></i><i></i><i></i><i></i><i class="a"></i><i></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="meta"><b>Dots and Boxes</b><span>Your turn. You 2, Mom 2, Lily 1</span></div>
+        <div class="act">Take your turn</div>
+      </div></div></div>
+      <div class="me-meta"><svg viewBox="0 0 24 24"><path d="m2 13 4 4 8-9"/><path d="m10 16 1 1 8-9"/></svg>Seen by 3</div>
+      <div class="sender" style="color:var(--muted);font-weight:500">Dad is typing</div>
+      <div class="line in"><div class="av h5">D</div><div class="typing"><i></i><i></i><i></i></div></div>
+    </div></div>
+    <div class="compose"><div class="col">
+      <span class="plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <div class="field"><span style="color:var(--ink)">On my way with the bread</span><span class="tools">
+        <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1.8 2 5.2 2 7 0"/><path d="M9 10h.01M15 10h.01"/></svg></span>
+        <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+      </span></div>
+    </div></div>
+  </div>
+</div>
+<div class="cap" style="color:#4A4258">Desktop, evening: split view, the long-press reaction picker lifts the message and dims the rest</div>
+</div>
+</body></html>

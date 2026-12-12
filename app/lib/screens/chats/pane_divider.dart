@@ -6,7 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../settings/list_width.dart';
 
 class PaneDivider extends ConsumerStatefulWidget {
-  const PaneDivider({super.key, required this.shownWidth});
+  const PaneDivider({super.key, required this.shownWidth, this.line = true});
+
+  /// Draw the 1px line when idle; off when something else already marks the edge.
+  final bool line;
 
   /// The list's width on screen now (the asked-for width after clamping to the window).
   final double shownWidth;
@@ -56,7 +59,7 @@ class _PaneDividerState extends ConsumerState<PaneDivider> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
                 width: active ? 3 : 1,
-                color: active ? scheme.primary.withValues(alpha: 0.6) : Theme.of(context).dividerColor,
+                color: active ? scheme.primary.withValues(alpha: 0.6) : (widget.line ? Theme.of(context).dividerColor : Colors.transparent),
               ),
             ),
           ),

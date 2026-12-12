@@ -1,3 +1,5 @@
+import 'dart:ui' show RRect;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -78,7 +80,23 @@ class ChannelWindowControls implements WindowControls, DesktopWindow {
   final _fullScreen = ValueNotifier(false);
   final _trayAvailable = ValueNotifier(false);
   final _hidden = ValueNotifier(false);
+  final _translucent = ValueNotifier(false);
+  final _cornerRadius = ValueNotifier(0.0);
   bool _closeToTray = false;
+
+  /// Whether the window's background is see-through, so what the app leaves unpainted shows the
+  /// desktop (Linux, under a compositor).
+  ValueListenable<bool> get translucent => _translucent;
+
+  /// The radius the app rounds its own corners to, 0 for square: the see-through Linux window
+  /// while it floats, since GTK rounds its frame but not the app inside it.
+  ValueListenable<double> get cornerRadius => _cornerRadius;
+
+  /// Blurs the desktop behind these rounded rectangles, in logical pixels from the window's top
+  /// left; empty clears it. Linux on KDE Plasma (Wayland); elsewhere nothing happens.
+  Future<void> setBlur(List<RRect> areas) => _call<void>('setBlur', [
+        for (final r in areas) [r.left, r.top, r.width, r.height, r.tlRadiusX],
+      ]);
 
   @override
   ValueListenable<bool> get maximized => _maximized;
@@ -103,6 +121,8 @@ class ChannelWindowControls implements WindowControls, DesktopWindow {
     _fullScreen.value = state['fullScreen'] == true;
     _trayAvailable.value = state['trayAvailable'] == true;
     _hidden.value = state['hidden'] == true;
+    _translucent.value = state['translucent'] == true;
+    _cornerRadius.value = (state['cornerRadius'] as num?)?.toDouble() ?? 0;
   }
 
   /// Calls [method], or does nothing where no runner answers (the web, tests).

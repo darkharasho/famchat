@@ -22,6 +22,18 @@ abstract final class Widths {
   static const conversation = 760.0;
 }
 
+/// The chat-list bar on wide windows: a step off the conversation beside it, tinted with the
+/// theme's brand colour (its day ink, its evening dusk).
+Color sidebarPanel(BuildContext context) {
+  final s = Theme.of(context).colorScheme;
+  final backdrop = FamTokens.of(context).chatBackdrop;
+  if (s.brightness == Brightness.dark) {
+    final lifted = Color.alphaBlend(Colors.white.withValues(alpha: 0.05), backdrop);
+    return Color.alphaBlend(s.inversePrimary.withValues(alpha: 0.32), lifted);
+  }
+  return Color.alphaBlend(s.primary.withValues(alpha: 0.17), backdrop);
+}
+
 /// Your own messages' fill: [start] at the top left fading to [end] at the bottom right.
 LinearGradient mineBubbleGradient(Color start, Color end) =>
     LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [start, end]);
