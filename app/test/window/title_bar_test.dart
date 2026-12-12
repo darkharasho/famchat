@@ -228,4 +228,49 @@ void main() {
       expect(controls.maximized.value, isFalse);
     });
   });
+
+  testWidgets("a sidebar's band: the bar's height, clear of the traffic lights, and drags the window", (tester) async {
+    final controls = FakeWindowControls();
+    var tapped = 0;
+    // As the chat list's panel does: the bar starts past it.
+    final owner = Object();
+    TitleBarSidebar.claim(owner, 300);
+    addTearDown(() => TitleBarSidebar.release(owner));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      builder: (context, child) => WindowFrame(chrome: WindowChrome.macos, controls: controls, child: child!),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            child: TitleBarBand(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: () => tapped++, child: const Text('Search')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(tester.getSize(find.byType(TitleBarBand)).height, AppTitleBar.macosHeight);
+    expect(tester.getTopLeft(find.byType(TextButton)).dx, AppTitleBar.macosLeading);
+    await tester.tap(find.text('Search'));
+    expect(tapped, 1);
+    expect(controls.calls, isEmpty);
+    await tester.dragFrom(const Offset(250, 14), const Offset(40, 0));
+    expect(controls.calls, ['startDrag']);
+    await tester.pump(kDoubleTapTimeout); // the bar's double-click wait
+  });
+
+  test('the newest sidebar claim holds the bar until its owner lets go', () {
+    final a = Object(), b = Object();
+    TitleBarSidebar.claim(a, 300);
+    TitleBarSidebar.claim(b, 320);
+    TitleBarSidebar.release(a);
+    expect(TitleBarSidebar.width.value, 320);
+    TitleBarSidebar.release(b);
+    expect(TitleBarSidebar.width.value, 0);
+  });
 }

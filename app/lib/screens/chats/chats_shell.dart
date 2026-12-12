@@ -145,9 +145,10 @@ class _SideSafe extends StatelessWidget {
   }
 }
 
-/// The chat list on a wide window: a bar down the window's whole left side, from under the title
-/// bar's buttons to the bottom, with a hairline on its right. Where the window is see-through it is
-/// translucent over a blur of the desktop.
+/// The chat list on a wide window: a bar down the window's whole left side, top to bottom, with a
+/// hairline on its right. Where the window is see-through it is translucent over a blur of the
+/// desktop. On the desktop apps it draws its own part of the title bar, its header in the bar's
+/// row, while it shows (not under another screen).
 class _SidebarPanel extends StatefulWidget {
   const _SidebarPanel({required this.child});
 
@@ -163,21 +164,42 @@ class _SidebarPanelState extends State<_SidebarPanel> {
   final ChannelWindowControls? _window =
       windowChromeFor(defaultTargetPlatform) == WindowChrome.system ? null : WindowControls.instance;
   RRect? _blurred;
-  bool _translucent = false, _alive = true;
+  bool _translucent = false, _alive = true, _inBar = false;
+  double _claimed = 0;
 
   @override
   void initState() {
     super.initState();
     // After each frame's layout: the panel moves with route transitions and window resizes, and
-    // the blur follows it. Only changes go to the window.
-    if (_window != null) SchedulerBinding.instance.addPersistentFrameCallback((_) => _syncBlur());
+    // the blur and the title bar follow it. Only changes go out.
+    SchedulerBinding.instance.addPersistentFrameCallback((_) {
+      if (_window != null) _syncBlur();
+      _syncBar();
+    });
   }
 
   @override
   void dispose() {
     _alive = false;
     if (_blurred != null) _window?.setBlur(const []);
+    TitleBarSidebar.release(this);
     super.dispose();
+  }
+
+  // The bar's left part is the panel's while it shows at the window's left edge.
+  void _syncBar() {
+    if (!_alive) return;
+    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+    final width = _inBar && box != null && box.hasSize && box.attached && box.localToGlobal(Offset.zero).dx == 0
+        ? box.size.width
+        : 0.0;
+    if (width == _claimed) return;
+    _claimed = width;
+    // After the frame: the bar rebuilds, which it can't mid-frame.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!_alive || _claimed != width) return;
+      width > 0 ? TitleBarSidebar.claim(this, width) : TitleBarSidebar.release(this);
+    });
   }
 
   void _syncBlur() {
@@ -200,14 +222,18 @@ class _SidebarPanelState extends State<_SidebarPanel> {
 
   Widget _build(BuildContext context, bool translucent) {
     _translucent = translucent;
+    // Under another screen the panel doesn't show (its ticker mode is off), and leaves the bar.
+    _inBar = TitleBarScope.heightOf(context) > 0 && TickerMode.valuesOf(context).enabled;
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     final dark = s.brightness == Brightness.dark;
     final solid = sidebarPanel(context);
     final color = translucent ? solid.withValues(alpha: dark ? 0.62 : 0.55) : solid;
-    // Under the title bar's buttons: the search row starts below the bar. Clear of a side inset
-    // too (an iPhone held sideways), with the panel's colour running under it to the edge.
-    final top = MediaQuery.paddingOf(context).top, left = MediaQuery.paddingOf(context).left;
+    // Below the top inset (a phone's status bar), save the desktop title bar, whose row the header
+    // shares. Clear of a side inset too (an iPhone held sideways), with the panel's colour running
+    // under it to the edge.
+    final left = MediaQuery.paddingOf(context).left;
+    final top = MediaQuery.paddingOf(context).top - TitleBarScope.heightOf(context);
     final onPanel = theme.copyWith(
       scaffoldBackgroundColor: Colors.transparent,
       colorScheme: s.copyWith(surface: solid),
@@ -245,9 +271,17 @@ class _ListPane extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final signedIn = session is SignedIn ? session.session : null;
     final admin = signedIn?.isAdmin ?? false;
+    // Beside a conversation on the desktop apps, the header sits in the title bar's row, its
+    // controls the row's height less a margin.
+    final band = compact ? TitleBarScope.heightOf(context) : 0.0;
+    final control = band > 0 ? band - 8 : null;
+    final small = control == null ? null : BoxConstraints.tight(Size.square(control));
     final actions = [
       IconButton(
         tooltip: 'New chat',
+        constraints: small,
+        padding: small == null ? null : EdgeInsets.zero,
+        iconSize: small == null ? null : control! - 6,
         icon: const Icon(Icons.add_comment_outlined),
         onPressed: () => context.go('/new'),
       ),
@@ -255,8 +289,14 @@ class _ListPane extends ConsumerWidget {
         padding: EdgeInsets.only(left: Space.xs, right: compact ? 0 : Space.md),
         child: IconButton(
           tooltip: 'Settings',
+          constraints: small,
           padding: EdgeInsets.zero,
-          icon: PersonAvatar(label: signedIn?.name ?? '?', colorKey: signedIn?.userId ?? '', userId: signedIn?.userId, radius: 17),
+          icon: PersonAvatar(
+            label: signedIn?.name ?? '?',
+            colorKey: signedIn?.userId ?? '',
+            userId: signedIn?.userId,
+            radius: control == null ? 17 : control / 2,
+          ),
           onPressed: () => context.go('/settings'),
         ),
       ),
@@ -271,7 +311,7 @@ class _ListPane extends ConsumerWidget {
               actions: actions,
             ),
       body: Column(children: [
-        _ListHeader(title: !compact, actions: compact ? actions : null),
+        _ListHeader(title: !compact, actions: compact ? actions : null, height: control),
         if (ref.watch(notifyOfferProvider))
           NoticeCard(
             key: const Key('notify-offer'),
@@ -330,13 +370,16 @@ class _ChatsTitle extends StatelessWidget {
 }
 
 class _ListHeader extends StatelessWidget {
-  const _ListHeader({this.title = true, this.actions});
+  const _ListHeader({this.title = true, this.actions, this.height});
 
   /// "Chats" in large type above the search field.
   final bool title;
 
   /// Buttons after the search field, on its row.
   final List<Widget>? actions;
+
+  /// The search field's height in the title bar's row ([TitleBarBand]); null for its own row.
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -356,18 +399,29 @@ class _ListHeader extends StatelessWidget {
                 button: true,
                 label: 'Search people and messages',
                 excludeSemantics: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 9),
+                child: Container(
+                  height: height,
+                  padding: EdgeInsets.symmetric(horizontal: height == null ? Space.md : Space.sm + 2, vertical: height == null ? 9 : 0),
                   child: Row(children: [
-                    Icon(Icons.search_rounded, size: 20, color: s.onSurfaceVariant),
+                    Icon(Icons.search_rounded, size: height == null ? 20 : 18, color: s.onSurfaceVariant),
                     const SizedBox(width: Space.sm),
-                    Text('Search', style: theme.textTheme.bodyLarge?.copyWith(color: s.onSurfaceVariant)),
+                    Text('Search',
+                        style: (height == null ? theme.textTheme.bodyLarge : theme.textTheme.bodyMedium)
+                            ?.copyWith(color: s.onSurfaceVariant)),
                   ]),
                 ),
               ),
             ),
           ),
         );
+    if (height != null) {
+      return TitleBarBand(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md),
+          child: Center(child: Row(children: [Expanded(child: search), const SizedBox(width: Space.xs), ...?actions])),
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(Space.lg, actions == null ? 0 : Space.md, actions == null ? Space.lg : Space.sm, Space.sm),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
