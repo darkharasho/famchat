@@ -63,14 +63,22 @@ class BubbleBorder extends OutlinedBorder {
     final tr = mine ? senderTop : big;
     final bl = mine ? big : senderBottom;
     final br = mine ? senderBottom : big;
-    final rrect = RRect.fromRectAndCorners(
-      r,
-      topLeft: Radius.circular(tl),
-      topRight: Radius.circular(tr),
-      bottomLeft: Radius.circular(bl),
-      bottomRight: Radius.circular(br),
-    );
-    if (tail == BubbleTail.none) return Path()..addRRect(rrect);
+    // Traced corner by corner rather than added as a rounded rectangle: Impeller fills a rounded
+    // rectangle on its own fast path, which maps a gradient wrongly (your own messages jumped to
+    // the gradient's end colour partway across).
+    if (tail == BubbleTail.none) {
+      return Path()
+        ..moveTo(r.left + tl, r.top)
+        ..lineTo(r.right - tr, r.top)
+        ..arcToPoint(Offset(r.right, r.top + tr), radius: Radius.circular(tr))
+        ..lineTo(r.right, r.bottom - br)
+        ..arcToPoint(Offset(r.right - br, r.bottom), radius: Radius.circular(br))
+        ..lineTo(r.left + bl, r.bottom)
+        ..arcToPoint(Offset(r.left, r.bottom - bl), radius: Radius.circular(bl))
+        ..lineTo(r.left, r.top + tl)
+        ..arcToPoint(Offset(r.left + tl, r.top), radius: Radius.circular(tl))
+        ..close();
+    }
 
     // Drawn as a right-hand tail, then mirrored for the left. The outline runs down the side,
     // sweeps out (concave) to a soft tip level with the bottom, then scoops back into the bottom

@@ -255,6 +255,25 @@ class _ChatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    // The open chat is a solid pill in your own messages' colour, its text and icons in their ink.
+    final t = FamTokens.of(context);
+    final tileColor = selected ? t.mineBubble : null;
+    if (selected) {
+      final ink = t.onMineBubble;
+      final soft = ink.withValues(alpha: 0.82);
+      final tinted = theme.copyWith(
+        colorScheme: s.copyWith(onSurface: ink, onSurfaceVariant: soft, outlineVariant: Colors.transparent, error: ink),
+        textTheme: theme.textTheme.apply(bodyColor: ink, displayColor: ink),
+        extensions: [...theme.extensions.values.where((e) => e is! FamTokens), t.copyWith(badge: ink, onBadge: t.mineBubble)],
+      );
+      return Theme(data: tinted, child: Builder(builder: (context) => _tile(context, tileColor)));
+    }
+    return _tile(context, tileColor);
+  }
+
+  Widget _tile(BuildContext context, Color? tileColor) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
     final t = FamTokens.of(context);
     final title = chatTitle(item.chat, item.members, users, me);
     final other = otherMember(item.chat, item.members, me);
@@ -267,7 +286,6 @@ class _ChatTile extends StatelessWidget {
     final muted = (item.chat.mutedUntil ?? 0) > DateTime.now().millisecondsSinceEpoch;
     // Shown unless new messages came in since: those are what the person needs to see.
     final draft = unread ? null : item.chat.draft?.replaceAll('\n', ' ');
-    final tileColor = selected ? theme.listTileTheme.selectedTileColor : null;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 1),
       child: Material(

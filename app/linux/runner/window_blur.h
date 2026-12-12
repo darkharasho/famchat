@@ -1,0 +1,23 @@
+#ifndef RUNNER_WINDOW_BLUR_H_
+#define RUNNER_WINDOW_BLUR_H_
+
+#include <flutter_linux/flutter_linux.h>
+#include <gtk/gtk.h>
+
+// A blur of the desktop behind parts of the window, for its see-through
+// sidebar (lib/screens/chats/chats_shell.dart). Wayland only: the standard
+// ext-background-effect-v1 protocol where the compositor offers blur with it
+// (KDE Plasma 6.8 and later), else KDE's org_kde_kwin_blur (earlier Plasma).
+typedef struct _WindowBlur WindowBlur;
+
+// Null unless the compositor can blur behind a window.
+WindowBlur* window_blur_new();
+
+// Blurs behind [areas], a list of [x, y, width, height, corner radius] lists
+// in logical pixels from [view]'s top left; an empty list clears the blur.
+void window_blur_set(WindowBlur* blur, GtkWidget* toplevel, GtkWidget* view,
+                     FlValue* areas);
+
+void window_blur_free(WindowBlur* blur);
+
+#endif  // RUNNER_WINDOW_BLUR_H_

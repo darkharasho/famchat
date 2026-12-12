@@ -1782,7 +1782,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
           toolbarHeight: 80,
           centerTitle: true,
           titleSpacing: 0,
-          shape: Border(bottom: BorderSide(color: theme.colorScheme.outlineVariant)),
+          // One room with the messages: no bar of its own, no line under it.
+          backgroundColor: tokens.chatBackdrop,
+          scrolledUnderElevation: 0,
           // Who this is, centred: the avatar over the name. A tap opens the chat's info.
           title: InkWell(
             key: const Key('chat-header'),
@@ -2006,8 +2008,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             if (_preparing > 0) const LinearProgressIndicator(key: Key('preparing-photo')),
             ScheduledBar(chatId: chatId, mentionsOf: (text) => mentionsIn(text, _people)),
             Material(
-              color: theme.colorScheme.surface,
-              shape: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
+              color: tokens.chatBackdrop,
               child: SafeArea(
                 top: false,
                 child: readOnly

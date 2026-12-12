@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "desktop_shell.h"
+#include "window_blur.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -33,6 +34,11 @@ struct _MyApplication {
   gboolean saved_maximized;
   // A pending debounced write of window.ini, or 0.
   guint save_source;
+  // The Flutter view, for placing the blur.
+  GtkWidget* view;
+  // The desktop blur behind the see-through sidebar, where the compositor
+  // offers one (window_blur.h); the window is see-through only then.
+  WindowBlur* blur;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -194,6 +200,8 @@ static FlValue* window_state(MyApplication* self) {
       fl_value_new_bool(self->shell != nullptr &&
                         desktop_shell_tray_available(self->shell)));
   fl_value_set_string_take(map, "hidden", fl_value_new_bool(self->hidden));
+  fl_value_set_string_take(map, "translucent",
+                           fl_value_new_bool(self->blur != nullptr));
   return map;
 }
 
@@ -351,6 +359,9 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
 
   if (strcmp(method, "state") == 0) {
     result = window_state(self);
+  } else if (strcmp(method, "setBlur") == 0) {
+    window_blur_set(self->blur, GTK_WIDGET(window), self->view,
+                    fl_method_call_get_args(call));
   } else if (strcmp(method, "startDrag") == 0) {
     if (press != nullptr) {
       gtk_window_begin_move_drag(window, press->button.button,
@@ -486,11 +497,26 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
+  // See-through where the compositor can blur what's behind: the app leaves
+  // its sidebar translucent over a blur of the desktop. Elsewhere opaque, since
+  // the desktop showing through sharp would make the sidebar hard to read.
+  self->blur = window_blur_new();
+  GdkScreen* screen = gtk_window_get_screen(window);
+  GdkVisual* rgba = gdk_screen_get_rgba_visual(screen);
+  if (self->blur != nullptr &&
+      (rgba == nullptr || !gdk_screen_is_composited(screen))) {
+    g_clear_pointer(&self->blur, window_blur_free);
+  }
+  if (self->blur != nullptr) {
+    gtk_widget_set_visual(GTK_WIDGET(window), rgba);
+    gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+  }
+
   FlView* view = fl_view_new(project);
+  self->view = GTK_WIDGET(view);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  gdk_rgba_parse(&background_color,
+                 self->blur != nullptr ? "#00000000" : "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   // The smallest window the phone layout still fits in.
@@ -569,6 +595,7 @@ static void my_application_dispose(GObject* object) {
   g_clear_object(&self->clipboard_channel);
   g_clear_pointer(&self->last_button_press, gdk_event_free);
   g_clear_pointer(&self->shell, desktop_shell_free);
+  g_clear_pointer(&self->blur, window_blur_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
