@@ -68,25 +68,48 @@ class ChatsShell extends ConsumerWidget {
         child: LayoutBuilder(builder: (context, c) {
           final wide = c.maxWidth >= twoPaneWidth;
           if (!wide) {
+            final theme = Theme.of(context);
             return id == null
-                ? const _ListPane(selectedId: null)
-                : ConversationView(key: ValueKey(id), chatId: id, jumpTo: jumpTo);
+                ? _SideSafe(color: theme.scaffoldBackgroundColor, child: const _ListPane(selectedId: null))
+                : _SideSafe(
+                    color: FamTokens.of(context).chatBackdrop,
+                    child: ConversationView(key: ValueKey(id), chatId: id, jumpTo: jumpTo),
+                  );
           }
-          final listWidth = clampListWidth(ref.watch(listWidthProvider), c.maxWidth);
+          // Held like a book, a foldable's crease is the split: the list ends at the fold and the
+          // conversation starts past it. Otherwise the divider sets the list's width.
+          final fold = verticalFold(MediaQuery.displayFeaturesOf(context), c.biggest);
+          final listWidth = fold?.left ?? clampListWidth(ref.watch(listWidthProvider), c.maxWidth);
           final backdrop = FamTokens.of(context).chatBackdrop;
           return Stack(fit: StackFit.expand, children: [
             Row(children: [
-              SizedBox(width: listWidth, child: _SidebarPanel(child: _ListPane(selectedId: id, compact: true))),
+              // Each pane keeps only its own side's safe area: on an open iPhone Duo the Dynamic
+              // Island sits on one side.
+              SizedBox(
+                width: listWidth,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeRight: true,
+                  child: _SidebarPanel(child: _ListPane(selectedId: id, compact: true)),
+                ),
+              ),
+              if (fold != null) SizedBox(width: fold.width, child: ColoredBox(color: backdrop)),
               Expanded(
-                child: ColoredBox(
-                  color: backdrop,
-                  child: id == null
-                      ? const _WelcomePane()
-                      : ConversationView(key: ValueKey(id), chatId: id, showBack: false, jumpTo: jumpTo),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: true,
+                  child: _SideSafe(
+                    color: backdrop,
+                    child: id == null
+                        ? const _WelcomePane()
+                        : ConversationView(key: ValueKey(id), chatId: id, showBack: false, jumpTo: jumpTo),
+                  ),
                 ),
               ),
             ]),
-              // The grab strip sits on the panel's right edge; the edge itself is the line.
+            // The grab strip sits on the panel's right edge; the edge itself is the line. Not at a
+            // fold, which fixes the split.
+            if (fold == null)
               Positioned(
                 left: listWidth - PaneDivider.grabWidth / 2,
                 top: 0,
@@ -95,6 +118,28 @@ class ChatsShell extends ConsumerWidget {
               ),
           ]);
         }),
+      ),
+    );
+  }
+}
+
+/// [child] clear of the screen's side insets (the notch or Dynamic Island of an iPhone held
+/// sideways), with [color] running under them to the edge.
+class _SideSafe extends StatelessWidget {
+  const _SideSafe({required this.color, required this.child});
+
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = MediaQuery.paddingOf(context);
+    if (p.left == 0 && p.right == 0) return ColoredBox(color: color, child: child);
+    return ColoredBox(
+      color: color,
+      child: Padding(
+        padding: EdgeInsets.only(left: p.left, right: p.right),
+        child: MediaQuery.removePadding(context: context, removeLeft: true, removeRight: true, child: child),
       ),
     );
   }
@@ -160,8 +205,9 @@ class _SidebarPanelState extends State<_SidebarPanel> {
     final dark = s.brightness == Brightness.dark;
     final solid = sidebarPanel(context);
     final color = translucent ? solid.withValues(alpha: dark ? 0.62 : 0.55) : solid;
-    // Under the title bar's buttons: the search row starts below the bar.
-    final top = MediaQuery.paddingOf(context).top;
+    // Under the title bar's buttons: the search row starts below the bar. Clear of a side inset
+    // too (an iPhone held sideways), with the panel's colour running under it to the edge.
+    final top = MediaQuery.paddingOf(context).top, left = MediaQuery.paddingOf(context).left;
     final onPanel = theme.copyWith(
       scaffoldBackgroundColor: Colors.transparent,
       colorScheme: s.copyWith(surface: solid),
@@ -176,8 +222,9 @@ class _SidebarPanelState extends State<_SidebarPanel> {
       child: MediaQuery.removePadding(
         context: context,
         removeTop: true,
+        removeLeft: true,
         child: Padding(
-          padding: EdgeInsets.only(top: top),
+          padding: EdgeInsets.only(top: top, left: left),
           child: Theme(data: onPanel, child: widget.child),
         ),
       ),
