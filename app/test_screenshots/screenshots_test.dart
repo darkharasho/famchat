@@ -19,6 +19,7 @@ import 'package:famchat/router.dart';
 import 'package:famchat/session/secure_kv.dart';
 import 'package:famchat/session/session_controller.dart';
 import 'package:famchat/theme/app_theme.dart';
+import 'package:famchat/update/build_info.dart';
 import 'package:famchat/voice/providers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -222,6 +223,8 @@ Future<(ProviderContainer, ScriptedHubLink)> _pump(WidgetTester tester, _Family 
     overrides: [
       ...sessionOverrides(server, MemorySecureKv()),
       chatDbProvider.overrideWithValue(f.mom.db),
+      // Settings' version line reads like a store build, not "local build".
+      buildInfoProvider.overrideWithValue(const BuildInfo(version: '1.0.55')),
       chatApiProvider.overrideWithValue(f.mom.api),
       hubLinkProvider.overrideWithValue(hub),
       localIdentityProvider.overrideWith((ref) async => f.mom.me),
@@ -381,34 +384,48 @@ void main() {
     await settle(tester);
   });
 
-  // App Store sizes: iPhone 6.9" (1320×2868) and iPad 13" (2064×2752).
+  // App Store sizes: iPhone 6.9" (1320×2868), iPad 13" (2064×2752), and iPhone Duo's inner screen
+  // (2007×2853, also taken sideways, the way the open Duo is usually held) and outer screen (1398×2034).
   const iphone = Size(440, 956), ipad = Size(1032, 1376);
+  const duoInner = Size(669, 951), duoOuter = Size(466, 678);
   const store = 'docs/store/ios';
-  for (final (prefix, size, dpr) in [('iphone', iphone, 3.0), ('ipad', ipad, 2.0)]) {
+
+  // Sunday dinner open, Dad typing, an empty composer (drafts outlive a test in a static cache).
+  Future<void> conversation(WidgetTester tester, bool dark) async {
+    final f = _Family();
+    await f.create();
+    final (c, hub) = await _pump(tester, f, dark: dark);
+    c.read(routerProvider).go('/chats/sunday');
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('composer')), '');
+    hub.emit({'type': 'typing', 'chatId': 'sunday', 'userId': f.dad.userId});
+    await settle(tester);
+  }
+
+  Future<void> emoji(WidgetTester tester, bool dark) async {
+    final f = _Family();
+    await f.create();
+    final (c, _) = await _pump(tester, f, dark: dark);
+    c.read(routerProvider).go('/chats/sunday');
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('composer')), 'See you all Sunday ');
+    await tester.tap(find.byTooltip('Emoji'));
+    await settle(tester);
+  }
+
+  for (final (prefix, size, dpr) in [
+    ('iphone', iphone, 3.0),
+    ('ipad', ipad, 2.0),
+    ('duo-inner', duoInner, 3.0),
+    ('duo-outer', duoOuter, 3.0),
+  ]) {
     shot('$prefix-1-chats', size, (tester, dark) async {
       final f = _Family();
       await f.create();
       await _pump(tester, f, dark: dark);
     }, dpr: dpr, dir: store, modes: const [false]);
-    shot('$prefix-2-conversation', size, (tester, dark) async {
-      final f = _Family();
-      await f.create();
-      final (c, hub) = await _pump(tester, f, dark: dark);
-      c.read(routerProvider).go('/chats/sunday');
-      await settle(tester);
-      hub.emit({'type': 'typing', 'chatId': 'sunday', 'userId': f.dad.userId});
-      await settle(tester);
-    }, dpr: dpr, dir: store, modes: const [false]);
-    shot('$prefix-3-dark', size, (tester, dark) async {
-      final f = _Family();
-      await f.create();
-      final (c, _) = await _pump(tester, f, dark: dark);
-      c.read(routerProvider).go('/chats/sunday');
-      await settle(tester);
-      await tester.enterText(find.byKey(const Key('composer')), 'See you all Sunday ');
-      await tester.tap(find.byTooltip('Emoji'));
-      await settle(tester);
-    }, dpr: dpr, dir: store, modes: const [true]);
+    shot('$prefix-2-conversation', size, conversation, dpr: dpr, dir: store, modes: const [false]);
+    shot('$prefix-3-dark', size, emoji, dpr: dpr, dir: store, modes: const [true]);
     shot('$prefix-4-settings', size, (tester, dark) async {
       final f = _Family();
       await f.create();
@@ -417,4 +434,8 @@ void main() {
       await settle(tester);
     }, dpr: dpr, dir: store, modes: const [false]);
   }
+
+  // The open Duo held sideways: the list and a chat side by side.
+  shot('duo-inner-landscape-1-conversation', duoInner.flipped, conversation, dpr: 3, dir: store, modes: const [false]);
+  shot('duo-inner-landscape-2-dark', duoInner.flipped, emoji, dpr: 3, dir: store, modes: const [true]);
 }
