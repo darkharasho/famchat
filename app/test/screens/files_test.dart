@@ -20,6 +20,7 @@ import 'package:famchat/screens/chats/chat_list.dart' show preview;
 import 'package:famchat/screens/chats/file_bubble.dart';
 import 'package:famchat/share/share.dart';
 import 'package:famchat/share/share_source.dart';
+import 'package:famchat/theme/tokens.dart' show Space;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -352,6 +353,30 @@ void main() {
       expect(sent.last.replyTo, isNull);
       expect(find.textContaining('Replying to'), findsNothing, reason: 'the reply is done');
       expect(find.text('notes.txt'), findsOneWidget);
+    });
+
+    chatTestWidgets("iPhone Duo's outer screen: the status column holds the attach buttons and the mic", (tester) async {
+      // 466 × 678 points with the clock and Wi-Fi in a 100-point column down the right.
+      setWindow(tester, const Size(466, 678));
+      tester.view.padding = const FakeViewPadding(right: 100);
+      await pumpChatApp(tester, alice, fileActions: actions, filePicker: () async => toPick);
+      final chatId = await inApp(tester, () => ChatSync(db: alice.db, api: alice.api, hub: alice.hub, me: alice.me).openDirect(bob.userId));
+      ProviderScope.containerOf(tester.element(find.byType(FamChatApp))).read(routerProvider).go('/chats/$chatId');
+      await settle(tester);
+
+      expect(find.byTooltip('Attach'), findsNothing, reason: 'no + beside the field');
+      for (final label in ['Photos and videos', 'File', 'Poll', 'Game']) {
+        expect(tester.getCenter(find.byTooltip(label)).dx, greaterThan(366), reason: '$label in the column');
+      }
+      final field = tester.getRect(find.byKey(const Key('composer')));
+      expect(field.left, lessThan(Space.lg), reason: 'the field starts at the left edge');
+      expect(field.right, lessThanOrEqualTo(366), reason: 'and ends at the column');
+
+      toPick = [OutgoingFile.bytes('notes.txt', Uint8List.fromList(utf8.encode('milk, eggs')))];
+      await tester.tap(find.byTooltip('File'));
+      await settle(tester);
+      final sent = [for (final r in await outbox(tester)) Plaintext.decode(utf8.encode(r.body!)) as FileBody];
+      expect(sent.map((f) => f.name), ['notes.txt']);
     });
 
     chatTestWidgets('a file over 64 MB is refused before it is read, by name', (tester) async {
