@@ -616,7 +616,8 @@ void main() {
     final id = await alice.sync.sendText(chatId, 'anyone?');
     await until(() async => (await alice.d.db.messageById(id))?.state == 'failed', reason: 'the send fails');
     await until(() => backend.calls.where((c) => c == 'GET /users').length > before, reason: 'directory refreshed');
-    expect((await alice.d.db.userById(bob.d.userId))?.former, isTrue);
+    // The call is logged when the server gets it; the reply is stored a moment later.
+    await until(() async => (await alice.d.db.userById(bob.d.userId))?.former == true, reason: 'bob is former');
     expect(backend.storedMessages(chatId), isEmpty);
   });
 
@@ -890,7 +891,10 @@ void main() {
     await bob2.sync.start();
     await until(() async => (await bob2.rows(chatId)).length == 5);
     await bob2.sync.idle;
-    expect(backend.calls.where((c) => c == 'GET /keys/wraps').length, lessThanOrEqualTo(3));
+    // The connect sync fetches up to three times (all chats, the current epoch, the first message
+    // without a key), and an event pass that lands before it may fetch once more; once per
+    // message would be at least five.
+    expect(backend.calls.where((c) => c == 'GET /keys/wraps').length, lessThanOrEqualTo(4));
   });
 
   test('messages an older version stored as unknown are shown once this version knows the kind', () async {

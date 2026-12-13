@@ -6,6 +6,7 @@ import 'package:famchat/screens/chats/conversation_view.dart';
 import 'package:famchat/main.dart';
 import 'package:famchat/router.dart';
 import 'package:famchat/screens/chats/new_chat_screen.dart';
+import 'package:famchat/screens/settings_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,5 +165,28 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'New chat'));
     await settle(tester);
     expect(find.byType(NewChatScreen), findsOneWidget);
+  });
+
+  chatTestWidgets("iPhone Duo's outer screen: New chat and Settings sit in the status column", (tester) async {
+    // 466 × 678 points with the clock and Wi-Fi in a 100-point column down the right.
+    setWindow(tester, const Size(466, 678));
+    tester.view.padding = const FakeViewPadding(right: 100);
+    await seed(tester);
+    await pumpChatApp(tester, alice);
+
+    expect(find.byType(AppBar), findsNothing, reason: 'no empty bar above the list');
+    for (final label in ['New chat', 'Settings']) {
+      expect(tester.getCenter(find.byTooltip(label)).dx, greaterThan(366), reason: '$label in the column');
+    }
+    expect(tester.getRect(find.text('Cousins')).right, lessThanOrEqualTo(366), reason: 'the list ends at the column');
+
+    await tester.tap(find.byTooltip('New chat'));
+    await settle(tester);
+    expect(find.byType(NewChatScreen), findsOneWidget);
+    ProviderScope.containerOf(tester.element(find.byType(FamChatApp))).read(routerProvider).go('/');
+    await settle(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await settle(tester);
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 }
