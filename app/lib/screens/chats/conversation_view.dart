@@ -1437,7 +1437,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               if (_canStartGame) (icon: RailIcons.game, label: 'Game', onTap: _startGame, onLongPress: null),
             ]
           : const [],
-      send: readOnly || _recording.active ? null : _sendButton(canRecord),
+      foot: readOnly || _recording.active ? null : _sendButton(canRecord),
     );
   }
 

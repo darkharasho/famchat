@@ -71,7 +71,12 @@ class ChatsShell extends ConsumerWidget {
           if (!wide) {
             final theme = Theme.of(context);
             return id == null
-                ? _SideSafe(color: theme.scaffoldBackgroundColor, child: const _ListPane(selectedId: null))
+                ? _SideSafe(
+                    color: theme.scaffoldBackgroundColor,
+                    // On a status column (iPhone Duo's outer screen) the list keeps its buttons there.
+                    keepStatusRail: true,
+                    child: const _ListPane(selectedId: null),
+                  )
                 : _SideSafe(
                     color: FamTokens.of(context).chatBackdrop,
                     // A status column (iPhone Duo's outer screen) is the conversation's to fill.
@@ -279,6 +284,20 @@ class _ListPane extends ConsumerWidget {
     final admin = signedIn?.isAdmin ?? false;
     // Beside a conversation on the desktop apps, the header moves up into the title bar's row.
     final inBar = compact && TitleBarScope.heightOf(context) > 0;
+    // A status column down the right (iPhone Duo's outer screen): New chat and Settings move into it,
+    // under the clock, and the empty bar they leave goes to the list.
+    final rail = compact ? null : statusRailWidth(MediaQuery.of(context));
+    final settings = IconButton(
+      tooltip: 'Settings',
+      padding: EdgeInsets.zero,
+      icon: PersonAvatar(
+        label: signedIn?.name ?? '?',
+        colorKey: signedIn?.userId ?? '',
+        userId: signedIn?.userId,
+        radius: 17,
+      ),
+      onPressed: () => context.go('/settings'),
+    );
     final actions = [
       IconButton(
         tooltip: 'New chat',
@@ -287,22 +306,12 @@ class _ListPane extends ConsumerWidget {
       ),
       Padding(
         padding: EdgeInsets.only(left: Space.xs, right: compact ? 0 : Space.md),
-        child: IconButton(
-          tooltip: 'Settings',
-          padding: EdgeInsets.zero,
-          icon: PersonAvatar(
-            label: signedIn?.name ?? '?',
-            colorKey: signedIn?.userId ?? '',
-            userId: signedIn?.userId,
-            radius: 17,
-          ),
-          onPressed: () => context.go('/settings'),
-        ),
+        child: settings,
       ),
     ];
-    return Scaffold(
+    final scaffold = Scaffold(
       // Beside a conversation the buttons share a row with the search field, like a sidebar's.
-      appBar: compact
+      appBar: compact || rail != null
           ? null
           : AppBar(
               // An open chat is a route above this one, which would give the list a back arrow.
@@ -347,6 +356,35 @@ class _ListPane extends ConsumerWidget {
             ],
           ),
         Expanded(child: ChatList(selectedId: selectedId)),
+      ]),
+    );
+    if (rail == null) return scaffold;
+    final newChat = (
+      icon: RailIcons.compose,
+      label: 'New chat',
+      onTap: () => context.go('/new'),
+      onLongPress: null,
+    );
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeRight: true,
+            // With no bar above it, the header keeps clear of the top inset itself.
+            child: SafeArea(bottom: false, child: scaffold),
+          ),
+        ),
+        SizedBox(
+          width: rail,
+          child: StatusRail(
+            actions: [newChat],
+            more: newChat,
+            foot: settings,
+            bottom: MediaQuery.paddingOf(context).bottom + Space.sm,
+          ),
+        ),
       ]),
     );
   }

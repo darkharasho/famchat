@@ -21,15 +21,16 @@ double? statusRailWidth(MediaQueryData mq) {
 /// One of the rail's buttons.
 typedef RailAction = ({IconData icon, String label, VoidCallback onTap, VoidCallback? onLongPress});
 
-/// The status column below the clock: the attach [actions] in a pill above [send], which sits
+/// The status column below the clock: the [actions] in a pill above [foot], which sits
 /// [bottom] above the column's foot to line up with the text field. When the pill doesn't fit
 /// (the keyboard is up on a short screen), [more] stands in for it.
 class StatusRail extends StatelessWidget {
-  const StatusRail({super.key, required this.actions, required this.more, required this.send, required this.bottom});
+  const StatusRail({super.key, required this.actions, required this.more, required this.foot, required this.bottom});
 
   final List<RailAction> actions;
   final RailAction more;
-  final Widget? send;
+  /// Under the pill, level with the screen's bottom row: Send in a conversation.
+  final Widget? foot;
   final double bottom;
 
   /// The status column's clock and Wi-Fi sit within this far from the top.
@@ -67,15 +68,15 @@ class StatusRail extends StatelessWidget {
           ),
         );
     return LayoutBuilder(builder: (context, c) {
-      final sendHeight = send == null ? 0.0 : _button + _gap;
-      final room = c.maxHeight - statusHeight - bottom - sendHeight;
+      final footHeight = foot == null ? 0.0 : _button + _gap;
+      final room = c.maxHeight - statusHeight - bottom - footHeight;
       final full = actions.length * _button + 8;
       final items = room >= full ? actions : room >= _button + 8 ? [more] : const <RailAction>[];
       return Padding(
         padding: EdgeInsets.only(bottom: bottom),
         child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
           if (items.isNotEmpty) pill(items),
-          if (send != null) ...[const SizedBox(height: _gap), send!],
+          if (foot != null) ...[const SizedBox(height: _gap), foot!],
         ]),
       );
     });
@@ -90,4 +91,5 @@ abstract final class RailIcons {
   static const poll = CupertinoIcons.chart_bar;
   static const game = CupertinoIcons.gamecontroller;
   static const more = CupertinoIcons.add;
+  static const compose = CupertinoIcons.square_pencil;
 }
