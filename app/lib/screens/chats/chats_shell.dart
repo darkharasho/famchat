@@ -22,6 +22,7 @@ import 'chat_list.dart';
 import 'conversation_view.dart';
 import 'pane_divider.dart';
 import 'quick_switcher.dart';
+import 'status_rail.dart';
 
 /// "Ctrl" or "⌘" in shortcut hints.
 String get shortcutModifier =>
@@ -73,6 +74,8 @@ class ChatsShell extends ConsumerWidget {
                 ? _SideSafe(color: theme.scaffoldBackgroundColor, child: const _ListPane(selectedId: null))
                 : _SideSafe(
                     color: FamTokens.of(context).chatBackdrop,
+                    // A status column (iPhone Duo's outer screen) is the conversation's to fill.
+                    keepStatusRail: true,
                     child: ConversationView(key: ValueKey(id), chatId: id, jumpTo: jumpTo),
                   );
           }
@@ -124,22 +127,25 @@ class ChatsShell extends ConsumerWidget {
 }
 
 /// [child] clear of the screen's side insets (the notch or Dynamic Island of an iPhone held
-/// sideways), with [color] running under them to the edge.
+/// sideways), with [color] running under them to the edge. With [keepStatusRail], a status column
+/// down the right of an upright screen is left to [child], which lays out around it.
 class _SideSafe extends StatelessWidget {
-  const _SideSafe({required this.color, required this.child});
+  const _SideSafe({required this.color, required this.child, this.keepStatusRail = false});
 
   final Color color;
   final Widget child;
+  final bool keepStatusRail;
 
   @override
   Widget build(BuildContext context) {
     final p = MediaQuery.paddingOf(context);
     if (p.left == 0 && p.right == 0) return ColoredBox(color: color, child: child);
+    final keepRight = keepStatusRail && statusRailWidth(MediaQuery.of(context)) != null;
     return ColoredBox(
       color: color,
       child: Padding(
-        padding: EdgeInsets.only(left: p.left, right: p.right),
-        child: MediaQuery.removePadding(context: context, removeLeft: true, removeRight: true, child: child),
+        padding: EdgeInsets.only(left: p.left, right: keepRight ? 0 : p.right),
+        child: MediaQuery.removePadding(context: context, removeLeft: true, removeRight: !keepRight, child: child),
       ),
     );
   }

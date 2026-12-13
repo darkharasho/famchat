@@ -73,6 +73,7 @@ import 'time_picker_sheet.dart';
 import 'poll_bubble.dart';
 import 'poll_sheet.dart';
 import 'staged_tray.dart';
+import 'status_rail.dart';
 import 'record_bar.dart';
 import 'timeline.dart';
 
@@ -1222,8 +1223,11 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
       if (mounted) await _pickFiles();
       return;
     }
-    if (choice is! PickSource || !mounted) return;
-    final source = choice;
+    if (choice is PickSource && mounted) await _pick(choice);
+  }
+
+  /// Opens the photo library or the camera and stages what comes back.
+  Future<void> _pick(PickSource source) async {
     final List<PickedMedia> picked;
     try {
       picked = await ref.read(photoPickerProvider)(source);
@@ -1297,11 +1301,15 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
 
   /// "+" (the attach menu), the text field, and Send (or the mic while the field is empty and recording
   /// works here).
-  Widget _composer(bool canRecord) {
+  ///
+  /// With a status [rail] (iPhone Duo's outer screen), "+" and Send live in the rail instead.
+  Widget _composer(bool canRecord, {bool rail = false}) {
     final scheme = Theme.of(context).colorScheme;
     final t = FamTokens.of(context);
     return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      if (_editing == null)
+      if (rail)
+        const SizedBox.shrink()
+      else if (_editing == null)
         Builder(
           builder: (context) => Padding(
             padding: const EdgeInsets.only(right: Space.xs),
@@ -1402,9 +1410,35 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
           ),
         ),
       ),
-      const SizedBox(width: Space.xs),
-      _sendButton(canRecord),
+      if (!rail) ...[const SizedBox(width: Space.xs), _sendButton(canRecord)],
     ]);
+  }
+
+  /// The status column's attach buttons and Send: Photos, Camera (hold for video), File, Poll and Game.
+  Widget _statusRail(bool canRecord, {required bool readOnly}) {
+    final mq = MediaQuery.of(context);
+    final attach = !readOnly && _editing == null && !_recording.active;
+    final RailAction more = (icon: RailIcons.more, label: 'Attach', onTap: () => _attach(context), onLongPress: null);
+    return StatusRail(
+      bottom: mq.padding.bottom + Space.sm + (_pickerOpen && !_recording.active ? _keyboardHeight.clamp(240.0, 360.0) : 0),
+      more: more,
+      actions: attach
+          ? [
+              (icon: RailIcons.photos, label: 'Photos and videos', onTap: () => _pick(PickSource.library), onLongPress: null),
+              if (cameraAvailable)
+                (
+                  icon: RailIcons.camera,
+                  label: 'Camera (hold for video)',
+                  onTap: () => _pick(PickSource.camera),
+                  onLongPress: () => _pick(PickSource.cameraVideo),
+                ),
+              (icon: RailIcons.file, label: 'File', onTap: _pickFiles, onLongPress: null),
+              (icon: RailIcons.poll, label: 'Poll', onTap: _startPoll, onLongPress: null),
+              if (_canStartGame) (icon: RailIcons.game, label: 'Game', onTap: _startGame, onLongPress: null),
+            ]
+          : const [],
+      send: readOnly || _recording.active ? null : _sendButton(canRecord),
+    );
   }
 
   /// Beside the field: Save (editing), the mic (empty, and recording works), or Send in the porch
@@ -1887,9 +1921,10 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             const SizedBox(width: Space.xs),
           ],
         ),
-        body: _dropZone(LayoutBuilder(builder: (context, c) {
+        body: _dropZone(_withRail(canRecord, readOnly, LayoutBuilder(builder: (context, c) {
           // Wide panes keep the messages in a readable column; the backdrop runs edge to edge.
           final side = math.max(Space.md, (c.maxWidth - Widths.conversation) / 2);
+          final rail = statusRailWidth(MediaQuery.of(this.context)) != null;
           return Column(children: [
             if (changes.pinned.isNotEmpty)
               PinBar(
@@ -2067,7 +2102,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                     // Keyed: banners coming and going above must not rebuild the field, which would
                     // keep its focus but lose the keyboard (on desktop, typing went nowhere).
                     key: const ValueKey('composer-row'),
-                    padding: EdgeInsets.fromLTRB(math.max(Space.xs, side - Space.md), Space.sm, math.max(Space.sm, side - Space.xs), Space.sm),
+                    padding: EdgeInsets.fromLTRB(math.max(rail ? Space.sm : Space.xs, side - Space.md), Space.sm, math.max(Space.sm, side - Space.xs), Space.sm),
                     child: _recording.active
                         ? RecordBar(recording: _recording, onDiscard: _recording.cancel, onSend: _finishRecording)
                         : emojiPopover
@@ -2079,9 +2114,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                                 onClosed: () {
                                   if (mounted) _focus.requestFocus();
                                 },
-                                child: _composer(canRecord),
+                                child: _composer(canRecord, rail: rail),
                               )
-                            : _composer(canRecord),
+                            : _composer(canRecord, rail: rail),
                   ),
                   if (_pickerOpen && !_recording.active)
                     EmojiPanel(
@@ -2095,9 +2130,21 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               ),
             ),
           ]);
-        })),
+        }))),
       ),
     );
+  }
+
+  /// [body] beside the status column on a screen that has one (iPhone Duo's outer screen): the
+  /// messages and the field end at the column, and the column below the clock holds the attach
+  /// buttons and Send.
+  Widget _withRail(bool canRecord, bool readOnly, Widget body) {
+    final rail = statusRailWidth(MediaQuery.of(context));
+    if (rail == null) return body;
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(child: MediaQuery.removePadding(context: context, removeRight: true, child: body)),
+      SizedBox(width: rail, child: _statusRail(canRecord, readOnly: readOnly)),
+    ]);
   }
 }
 

@@ -54,6 +54,8 @@ Future<void> _loadFonts() async {
   await family('AtkinsonHyperlegibleNext', [
     for (final w in ['Regular', 'Italic', 'Medium', 'Bold']) rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext-$w.ttf'),
   ]);
+  // The status rail's icons (iPhone Duo's outer screen).
+  await family('packages/cupertino_icons/CupertinoIcons', [rootBundle.load('packages/cupertino_icons/assets/CupertinoIcons.ttf')]);
   final root = Platform.environment['FLUTTER_ROOT']!;
   await family('MaterialIcons', [file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf')]);
   const emoji = '/usr/share/fonts/twemoji/Twemoji.ttf';
