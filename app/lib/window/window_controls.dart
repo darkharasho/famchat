@@ -84,8 +84,8 @@ class ChannelWindowControls implements WindowControls, DesktopWindow {
   final _cornerRadius = ValueNotifier(0.0);
   bool _closeToTray = false;
 
-  /// Whether the window's background is see-through, so what the app leaves unpainted shows the
-  /// desktop (Linux, under a compositor).
+  /// Whether the window's background is see-through, so what the app leaves unpainted shows a blur
+  /// of the desktop (macOS always; Linux under a compositor).
   ValueListenable<bool> get translucent => _translucent;
 
   /// The radius the app rounds its own corners to, 0 for square: the see-through Linux window
@@ -93,7 +93,8 @@ class ChannelWindowControls implements WindowControls, DesktopWindow {
   ValueListenable<double> get cornerRadius => _cornerRadius;
 
   /// Blurs the desktop behind these rounded rectangles, in logical pixels from the window's top
-  /// left; empty clears it. Linux on KDE Plasma (Wayland); elsewhere nothing happens.
+  /// left; empty clears it. Linux on KDE Plasma (Wayland); elsewhere nothing happens (macOS blurs
+  /// behind the whole window instead, in macos/Runner/MainFlutterWindow.swift).
   Future<void> setBlur(List<RRect> areas) => _call<void>('setBlur', [
         for (final r in areas) [r.left, r.top, r.width, r.height, r.tlRadiusX],
       ]);
