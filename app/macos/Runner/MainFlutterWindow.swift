@@ -1,6 +1,43 @@
 import Cocoa
 import FlutterMacOS
 
+/// The window's content: a desktop blur under the Flutter view, which paints clear where it wants
+/// the blur to show through (the chat list's sidebar, at the alpha lib/screens/chats/chats_shell.dart
+/// picks for a translucent window). AppKit can only blur behind a view, not behind arbitrary
+/// rectangles as KDE does, so the blur covers the whole window and the opaque panes cover it back.
+private class BlurContainerViewController: NSViewController {
+  let flutterViewController: FlutterViewController
+
+  init(flutterViewController: FlutterViewController) {
+    self.flutterViewController = flutterViewController
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("MainFlutterWindow builds this itself")
+  }
+
+  override func loadView() {
+    let blur = NSVisualEffectView()
+    blur.autoresizingMask = [.width, .height]
+    // Behind the window, so it blurs the desktop and not the app. Always on, not only while the
+    // window is key: the sidebar would otherwise go flat whenever focus left. With "Reduce
+    // transparency" on, AppKit draws the material as a solid colour by itself.
+    blur.blendingMode = .behindWindow
+    blur.state = .active
+    blur.material = .sidebar
+    view = blur
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    addChild(flutterViewController)
+    flutterViewController.view.frame = view.bounds
+    flutterViewController.view.autoresizingMask = [.width, .height]
+    view.addSubview(flutterViewController.view)
+  }
+}
+
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
   // famchat/window: the in-app title bar's requests (lib/window/window_controls.dart).
   private var windowChannel: FlutterMethodChannel?
@@ -13,8 +50,14 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
-    self.contentViewController = flutterViewController
+    self.contentViewController = BlurContainerViewController(flutterViewController: flutterViewController)
     self.setFrame(windowFrame, display: true)
+
+    // See-through, so the blur under the Flutter view shows wherever the app leaves its background
+    // unpainted. Only the sidebar does; every other pane paints an opaque colour over it.
+    flutterViewController.backgroundColor = .clear
+    self.isOpaque = false
+    self.backgroundColor = .clear
 
     // The traffic lights stay; the title and the title bar's own background go, and the app runs
     // up underneath them. The app keeps a blank band there (lib/window/title_bar.dart).
@@ -74,6 +117,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         break
       case "startResize", "showMenu":
         break
+      case "setBlur":
+        // The blur is the whole window's (BlurContainerViewController), not per-rectangle.
+        break
       default:
         result(FlutterMethodNotImplemented)
         return
@@ -102,6 +148,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       "maximized": isZoomed, "fullScreen": styleMask.contains(.fullScreen),
       // The menu bar is always there.
       "trayAvailable": true, "hidden": hiddenToTray,
+      // The window is see-through over a blur, so the sidebar draws translucent. AppKit rounds the
+      // window's own corners, so the app leaves its (cornerRadius) square.
+      "translucent": true,
     ]
   }
 
