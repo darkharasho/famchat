@@ -140,6 +140,46 @@ void main() {
     expect(sends(hub), 0);
   });
 
+  group('iOS composer menu', () {
+    /// Opens the chat on an iPhone with a system edit menu, with [hasText] for whether the
+    /// clipboard holds text, and shows the composer's menu.
+    Future<List<IOSSystemContextMenuItem>> showMenu(WidgetTester tester, {required bool hasText}) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.platformDispatcher.supportsShowingSystemContextMenu = true;
+      addTearDown(tester.platformDispatcher.resetSupportsShowingSystemContextMenu);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': hasText};
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await open(tester, () => [PickedPhoto(png)]);
+      final state = tester.state<EditableTextState>(find.byType(EditableText));
+      await state.clipboardStatus.update();
+      state.showToolbar();
+      await tester.pump();
+      return tester.widget<SystemContextMenu>(find.byType(SystemContextMenu)).items;
+    }
+
+    chatTestWidgets("copied text pastes through the system's own Paste, which doesn't ask permission", (tester) async {
+      final items = await showMenu(tester, hasText: true);
+      expect(items.whereType<IOSSystemContextMenuItemPaste>(), hasLength(1));
+      expect(items.whereType<IOSSystemContextMenuItemCustom>(), isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    chatTestWidgets('a copied photo gets our own Paste, which stages it', (tester) async {
+      final items = await showMenu(tester, hasText: false);
+      expect(items.whereType<IOSSystemContextMenuItemPaste>(), isEmpty);
+      final paste = items.whereType<IOSSystemContextMenuItemCustom>().single;
+      expect(paste.title, 'Paste');
+      paste.onPressed();
+      await settle(tester);
+      expect(find.byKey(const Key('staged-tray')), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
   chatTestWidgets('photos sent together show as one album: 4 tiles, "+1", and the caption under it', (tester) async {
     await open(tester, () => [for (var i = 0; i < 5; i++) PickedPhoto(png)]);
     await ctrlV(tester);

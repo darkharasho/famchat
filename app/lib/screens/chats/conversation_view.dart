@@ -603,6 +603,26 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   /// Right-click on a flagged word (desktop, web): its corrections and "Add to dictionary" above
   /// the usual cut/copy/paste.
   Widget _contextMenu(BuildContext context, EditableTextState state) {
+    // iOS: the system's own menu. Its Paste is one the user tapped, so iOS hands the text over
+    // without asking "Allow Paste?" — reading the clipboard from a Flutter-drawn button asks every
+    // time. It only pastes text, so a copied photo (no text) gets our own Paste, which still asks.
+    if (SystemContextMenu.isSupportedByField(state)) {
+      final items = SystemContextMenu.getDefaultItems(state);
+      if (!items.any((i) => i is IOSSystemContextMenuItemPaste)) {
+        final insertAt = items.indexWhere((i) => i is IOSSystemContextMenuItemSelectAll);
+        items.insert(
+          insertAt == -1 ? items.length : insertAt,
+          IOSSystemContextMenuItemCustom(
+            title: 'Paste',
+            onPressed: () {
+              state.hideToolbar();
+              unawaited(_pasteMedia(() => _snack('Nothing to paste.')));
+            },
+          ),
+        );
+      }
+      return SystemContextMenu.editableText(editableTextState: state, items: items);
+    }
     final speller = _speller;
     final value = state.currentTextEditingValue;
     // Where the right-click was: Linux and Windows leave the caret where it is.
