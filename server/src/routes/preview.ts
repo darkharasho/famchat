@@ -14,7 +14,7 @@ preview.get("/", async (c) => {
   const url = c.req.query("url");
   if (!url || url.length > 2048) throw new ApiError("invalid_request");
   // Cached per URL for a day (the same link is often shared to several chats).
-  const cacheKey = new Request(`https://famchat-preview.invalid/?u=${encodeURIComponent(url)}`);
+  const cacheKey = new Request(`https://famchat-preview.invalid/v2?u=${encodeURIComponent(url)}`);
   const cache = (globalThis as { caches?: CacheStorage }).caches?.default as Cache | undefined;
   const hit = await cache?.match(cacheKey);
   if (hit) return new Response(hit.body, hit);

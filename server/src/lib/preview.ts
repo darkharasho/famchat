@@ -17,6 +17,10 @@ const TIMEOUT_MS = 6000;
 // Many sites (Amazon among them) answer chat-app preview bots with the page's tags and turn
 // generic bots away. Signal sends a WhatsApp-style agent for the same reason.
 const USER_AGENT = "WhatsApp/2.24 FamChat-LinkPreview (+https://famchat.dev)";
+// Instagram and Facebook show a post's tags only to their own crawler.
+const META_AGENT = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+const META = /(^|\.)(instagram\.com|facebook\.com|fb\.watch|threads\.(net|com))$/i;
+const TIKTOK = /(^|\.)tiktok\.com$/i;
 
 const YOUTUBE = /^(?:www\.|m\.|music\.)?youtube\.com$|^youtu\.be$/i;
 
@@ -44,10 +48,10 @@ function webUrl(raw: string): URL | null {
   return u;
 }
 
-async function get(fetcher: typeof fetch, url: string, accept: string): Promise<Response | null> {
+async function get(fetcher: typeof fetch, url: string, accept: string, agent = USER_AGENT): Promise<Response | null> {
   try {
     const res = await fetcher(url, {
-      headers: { "user-agent": USER_AGENT, accept, "accept-language": "en" },
+      headers: { "user-agent": agent, accept, "accept-language": "en" },
       redirect: "follow",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -97,13 +101,18 @@ function decode(s: string): string {
     .trim();
 }
 
+/** The value of attribute [name] in [tag]: quoted either way, or bare. */
+function attr(tag: string, name: string): string | undefined {
+  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i"));
+  return m ? m[1] ?? m[2] ?? m[3]?.replace(/\/$/, "") : undefined;
+}
+
 /** The content of the first <meta> whose property or name is one of [keys]. */
 function meta(html: string, ...keys: string[]): string | undefined {
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
-    const key = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase();
+    const key = (attr(tag, "property") ?? attr(tag, "name"))?.toLowerCase();
     if (!key || !keys.includes(key)) continue;
-    const content = tag.match(/\bcontent\s*=\s*"([^"]*)"|\bcontent\s*=\s*'([^']*)'/i);
-    const v = content?.[1] ?? content?.[2];
+    const v = attr(tag, "content");
     if (v && decode(v)) return decode(v);
   }
   return undefined;
@@ -151,24 +160,29 @@ export async function linkPreview(raw: string, fetcher: typeof fetch = fetch): P
     };
   }
 
-  const res = await get(fetcher, url.href, "text/html,application/xhtml+xml");
+  const res = await get(fetcher, url.href, "text/html,application/xhtml+xml", META.test(url.hostname) ? META_AGENT : USER_AGENT);
   if (!res || !(res.headers.get("content-type") ?? "").includes("html")) return null;
   const bytes = await readCapped(res, MAX_HTML_BYTES);
   if (!bytes) return null;
   const html = new TextDecoder().decode(bytes);
   const finalUrl = webUrl(res.url || url.href) ?? url;
-  const title = meta(html, "og:title", "twitter:title") ??
+  let title = meta(html, "og:title", "twitter:title") ??
     (html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ? decode(html.match(/<title[^>]*>([^<]*)<\/title>/i)![1]) : undefined);
   if (!title) return null;
+  const tiktok = TIKTOK.test(finalUrl.hostname);
+  // TikTok titles every video "Watch the full video now! TikTok · <creator>": keep the creator.
+  if (tiktok) title = title.match(/TikTok\s*·\s*(.+)$/)?.[1]?.trim() || title;
   const amazon = /(^|\.)amazon\.[a-z.]+$/i.test(finalUrl.hostname);
   const imageSrc = meta(html, "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src") ??
     (amazon ? html.match(/data-old-hires\s*=\s*"(https:[^"]+)"/i)?.[1] ??
       html.match(/id\s*=\s*"landingImage"[^>]*\bsrc\s*=\s*"(https:[^"]+)"/i)?.[1] : undefined);
   return {
-    url: finalUrl.href,
+    // The link as shared, not where it redirected (short links like vm.tiktok.com): the app only
+    // shows a preview whose URL is in the message.
+    url: url.href,
     title: clip(title, 200)!,
     description: clip(meta(html, "og:description", "twitter:description", "description"), 300),
-    siteName: clip(meta(html, "og:site_name") ?? (amazon ? "Amazon" : undefined), 80),
+    siteName: clip(meta(html, "og:site_name") ?? (amazon ? "Amazon" : tiktok ? "TikTok" : undefined), 80),
     ...(await image(fetcher, imageSrc ? decode(imageSrc) : undefined, finalUrl)),
   };
 }

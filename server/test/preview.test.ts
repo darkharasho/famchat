@@ -75,6 +75,50 @@ describe("linkPreview", () => {
     expect(p!.image).toBeUndefined();
   });
 
+  it("a link that redirects keeps the shared URL (the app only shows a preview whose URL is in the text)", async () => {
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://vm.tiktok.com/")) {
+        const res = new Response(
+          `<meta property="og:title" content="Watch the full video now! TikTok · Zach King"/>
+           <meta property="og:image" content="/img/card.jpeg"/>`,
+          { headers: { "content-type": "text/html" } },
+        );
+        Object.defineProperty(res, "url", { value: "https://www.tiktok.com/@zachking/video/6768504823336815877?_r=1" });
+        return res;
+      }
+      if (url === "https://www.tiktok.com/img/card.jpeg") return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
+      return new Response("nope", { status: 404 });
+    }) as typeof fetch;
+    const p = await linkPreview("https://vm.tiktok.com/ZMabc123/", fetcher);
+    expect(p).toMatchObject({ url: "https://vm.tiktok.com/ZMabc123/", title: "Zach King", siteName: "TikTok" });
+    expect(p!.image).toBeDefined(); // resolved against where the page really was
+  });
+
+  it("Instagram and Facebook are asked with Facebook's crawler agent (they show it the post's tags)", async () => {
+    const agents: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      agents.push(new Headers(init?.headers).get("user-agent") ?? "");
+      return new Response(`<meta property="og:title" content="Just An Egg on Instagram: &quot;Hi&quot;">`, {
+        headers: { "content-type": "text/html" },
+      });
+    }) as typeof fetch;
+    expect(await linkPreview("https://www.instagram.com/p/BsOGulcndj-/", fetcher)).toMatchObject({ title: 'Just An Egg on Instagram: "Hi"' });
+    expect(agents[0]).toMatch(/^facebookexternalhit/);
+  });
+
+  it("unquoted attribute values (Imgur writes them that way)", async () => {
+    const web = fakeWeb({
+      "https://imgur.com/gallery/x": {
+        body: `<meta property=og:title content="A dog" data-react-helmet=true /><meta property=og:image content=https://i.imgur.com/x.jpg data-react-helmet=true />`,
+      },
+      "https://i.imgur.com/x.jpg": { type: "image/jpeg", body: jpeg },
+    });
+    const p = await linkPreview("https://imgur.com/gallery/x", web.fetcher);
+    expect(p).toMatchObject({ title: "A dog" });
+    expect(p!.image).toBeDefined();
+  });
+
   it("refuses non-web schemes, local addresses and pages with nothing to show", async () => {
     const web = fakeWeb({ "https://empty.example/": { body: "<html></html>" } });
     for (const u of ["ftp://x.io/", "javascript:alert(1)", "http://localhost/", "http://127.0.0.1/", "http://10.0.0.2/", "http://[::1]/", "https://empty.example/"]) {
