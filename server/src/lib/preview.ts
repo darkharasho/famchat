@@ -61,8 +61,8 @@ async function get(fetcher: typeof fetch, url: string, accept: string, agent = U
   }
 }
 
-/** At most [max] bytes of [res]'s body. */
-async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
+/** [res]'s body when it's at most [max] bytes; with [truncate], its first [max] bytes otherwise. */
+async function readCapped(res: Response, max: number, truncate = false): Promise<Uint8Array | null> {
   const reader = res.body?.getReader();
   if (!reader) return null;
   const parts: Uint8Array[] = [];
@@ -70,11 +70,14 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array | null
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    n += value.length;
-    if (n > max) {
+    if (n + value.length > max) {
       await reader.cancel().catch(() => {});
-      return null;
+      if (!truncate) return null;
+      parts.push(value.subarray(0, max - n));
+      n = max;
+      break;
     }
+    n += value.length;
     parts.push(value);
   }
   const out = new Uint8Array(n);
@@ -132,7 +135,8 @@ async function image(fetcher: typeof fetch, src: string | undefined, base: URL):
     u = null;
   }
   if (!u) return {};
-  const res = await get(fetcher, u.href, "image/*");
+  // The app decodes these; asking first keeps CDNs from picking AVIF.
+  const res = await get(fetcher, u.href, "image/jpeg,image/png,image/webp,image/gif;q=0.9,image/*;q=0.5");
   const type = res?.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (!res || !type?.startsWith("image/") || type === "image/svg+xml") return {};
   const bytes = await readCapped(res, MAX_IMAGE_BYTES);
@@ -160,15 +164,24 @@ export async function linkPreview(raw: string, fetcher: typeof fetch = fetch): P
     };
   }
 
+  return (await fromPage(url, fetcher)) ?? fromLink(url);
+}
+
+// A bot check or block page, not the page asked for.
+const BOT_WALL = /^(robot or human|access denied|access to this page has been denied|just a moment|attention required|let us know you'?re not a robot|are you a (robot|human)|pardon our interruption|security check|request blocked|error page\b)/i;
+
+/** The page's own preview: its Open Graph tags, or its <title>. */
+async function fromPage(url: URL, fetcher: typeof fetch): Promise<Preview | null> {
   const res = await get(fetcher, url.href, "text/html,application/xhtml+xml", META.test(url.hostname) ? META_AGENT : USER_AGENT);
   if (!res || !(res.headers.get("content-type") ?? "").includes("html")) return null;
-  const bytes = await readCapped(res, MAX_HTML_BYTES);
+  // The tags are in <head>, well inside the first megabyte even of the biggest pages (CNN: 8 MB).
+  const bytes = await readCapped(res, MAX_HTML_BYTES, true);
   if (!bytes) return null;
   const html = new TextDecoder().decode(bytes);
   const finalUrl = webUrl(res.url || url.href) ?? url;
   let title = meta(html, "og:title", "twitter:title") ??
     (html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ? decode(html.match(/<title[^>]*>([^<]*)<\/title>/i)![1]) : undefined);
-  if (!title) return null;
+  if (!title || BOT_WALL.test(title)) return null;
   const tiktok = TIKTOK.test(finalUrl.hostname);
   // TikTok titles every video "Watch the full video now! TikTok · <creator>": keep the creator.
   if (tiktok) title = title.match(/TikTok\s*·\s*(.+)$/)?.[1]?.trim() || title;
@@ -185,4 +198,33 @@ export async function linkPreview(raw: string, fetcher: typeof fetch = fetch): P
     siteName: clip(meta(html, "og:site_name") ?? (amazon ? "Amazon" : tiktok ? "TikTok" : undefined), 80),
     ...(await image(fetcher, imageSrc ? decode(imageSrc) : undefined, finalUrl)),
   };
+}
+
+// Stores that turn the server away (bot checks on datacenter addresses), by registered domain.
+const STORES: Record<string, string> = {
+  "walmart.com": "Walmart", "homedepot.com": "The Home Depot", "lowes.com": "Lowe's", "bestbuy.com": "Best Buy",
+  "etsy.com": "Etsy", "ebay.com": "eBay", "target.com": "Target", "kohls.com": "Kohl's", "wayfair.com": "Wayfair",
+  "macys.com": "Macy's", "samsclub.com": "Sam's Club", "chewy.com": "Chewy", "costco.com": "Costco",
+};
+
+/** For a store page the server can't fetch: a card with the product name from the link, if it has one. */
+function fromLink(url: URL): Preview | null {
+  const site = STORES[url.hostname.toLowerCase().replace(/^(www|m)\./, "")];
+  if (!site) return null;
+  let best: string[] = [];
+  for (const segment of url.pathname.split("/")) {
+    let s: string;
+    try {
+      s = decodeURIComponent(segment);
+    } catch {
+      continue;
+    }
+    // Words, minus extensions and ids ("…-w001234567.html", "6447382.p").
+    const words = s.replace(/\.(html?|jsp|p)$/i, "").split(/[-_+\s]+/).filter((w) => w && !/^[a-z]{0,3}\d{5,}$/i.test(w));
+    const letters = (ws: string[]) => ws.join("").replace(/[^\p{L}]/gu, "").length;
+    if (words.length >= 2 && letters(words) > letters(best)) best = words;
+  }
+  if (best.join("").replace(/[^\p{L}]/gu, "").length < 8) return null;
+  const name = best.join(" ");
+  return { url: url.href, title: clip(name[0].toUpperCase() + name.slice(1), 200)!, siteName: site };
 }

@@ -383,6 +383,9 @@ arrive after that edit, and an old client (latest edit wins) then shows the old 
   TikTok: the creator as the title; Instagram, Facebook and Threads are asked with Facebook's
   crawler agent, the only one they show a post's tags to). `url` is the link as asked, not where it
   redirected (short links like `vm.tiktok.com`), since apps only show a preview whose URL is in the text.
+  Pages are read up to their first megabyte; bot checks ("Robot or human?", "Access Denied") aren't
+  previews. Stores that turn the server away (Walmart, Home Depot, Best Buy, Etsy…) get a text-only card
+  named from the link's product slug, when it has one.
   Only public http(s) hosts (no loopback, private or bare names); answers are cached for a day.
   The server sees the URL, never the message.
 
