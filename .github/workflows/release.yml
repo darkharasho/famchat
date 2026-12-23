@@ -61,6 +61,9 @@ on:
         description: "With desktop_release: also Shorebird-patch iOS and Android with this commit"
         type: boolean
         default: true
+      keepalive_tag:
+        description: "TestFlight keep-alive: rebuild this v* tag's source as a new iOS build (run on main; set by testflight-keepalive.yml)"
+        default: ""
 
 concurrency:
   group: release-${{ github.ref }}
@@ -82,9 +85,11 @@ jobs:
       number: ${{ steps.v.outputs.number }}
     steps:
       - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.keepalive_tag }}" }
       - id: v
         env:
           DESKTOP_RELEASE: ${{ inputs.desktop_release }}
+          KEEPALIVE_TAG: ${{ inputs.keepalive_tag }}
         run: |
           pub="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' app/pubspec.yaml)"
           if [ -n "$DESKTOP_RELEASE" ]; then
@@ -92,6 +97,8 @@ jobs:
             if git ls-remote --exit-code --tags origin "refs/tags/v$name" >/dev/null; then
               echo "::error::v$name already exists; pick a later version."; exit 1
             fi
+          elif [ -n "$KEEPALIVE_TAG" ]; then
+            name="${KEEPALIVE_TAG#v}"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             name="${GITHUB_REF_NAME#v}"
             [ "$name" = "$pub" ] || echo "::warning::Tag $GITHUB_REF_NAME doesn't match pubspec.yaml ($pub); using the tag."
@@ -127,6 +134,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.keepalive_tag }}" }
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", channel: stable, cache: true }
       - uses: shorebirdtech/setup-shorebird@v1
@@ -369,7 +377,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IOS: ${{ needs.ios.outputs.shipped }}
           ANDROID: ${{ needs.android.outputs.shipped }}
+          KEEPALIVE_TAG: ${{ inputs.keepalive_tag }}
         run: |
+          # A keep-alive build is the v* tag's source, so its tag points there (the native checks
+          # compare against it), not at main.
+          sha="$GITHUB_SHA"
+          [ -z "$KEEPALIVE_TAG" ] || sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$KEEPALIVE_TAG" -q .sha)"
           for pair in "ios:$IOS" "android:$ANDROID"; do
             platform="${pair%%:*}" version="${pair#*:}"
             [ -n "$version" ] || continue
@@ -377,7 +390,7 @@ jobs:
             if gh api "repos/$GITHUB_REPOSITORY/git/$ref" --silent 2>/dev/null; then
               echo "$ref already exists"
             else
-              gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent
+              gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$sha" --silent
               echo "Tagged $ref" | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           done
