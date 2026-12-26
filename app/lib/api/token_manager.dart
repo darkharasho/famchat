@@ -1,5 +1,5 @@
 // Holds the access token and refreshes it: one refresh at a time, retried with the same
-// refresh token on network errors so a lost response lands in the server's 60 s grace window.
+// refresh token on network errors: the server accepts it until the new one has been used.
 import 'dart:async';
 import 'dart:convert';
 
