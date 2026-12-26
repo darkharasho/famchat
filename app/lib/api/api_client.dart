@@ -25,7 +25,7 @@ class ApiClient {
   static const timeout = Duration(seconds: 20);
 
   /// Shorter for refresh: with TokenManager's default retry delays (1, 3, 8 s), four attempts
-  /// end within 44 s, inside the server's 60 s grace for a refresh whose response was lost.
+  /// end within 44 s. The server accepts the old token until the new one has been used.
   static const refreshTimeout = Duration(seconds: 8);
 
   /// [resetClaimSig] (base64url) is required for a reset link: the claim key's signature over the new identity key.

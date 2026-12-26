@@ -5,7 +5,7 @@ import { verifyDeviceCert } from "../lib/devicecert";
 import { ApiError } from "../lib/errors";
 import { FAMILY_ONE, REVIEWER_FAMILY, sharesChanged, sharingUserIds } from "../lib/family";
 import { newId } from "../lib/ids";
-import { claimMessage, eventStmt, freshTime, pubKey, recoveryKeyMessage, resetMessage, signature, verifyEd25519 } from "../lib/reset";
+import { claimMessage, eventStmt, freshTime, logEvent, pubKey, recoveryKeyMessage, resetMessage, signature, verifyEd25519 } from "../lib/reset";
 import { notifyReset, resetAccount } from "../lib/reset-account";
 import { randomToken, sha256Hex, signAccessToken } from "../lib/tokens";
 import { name, readJson, str } from "../lib/validate";
@@ -16,7 +16,6 @@ export const PLATFORMS = ["ios", "android", "macos", "windows", "linux", "web"] 
 export const auth = new Hono<AppEnv>();
 
 export const REDEEM_RETRY_MS = 10 * 60 * 1000;
-export const REFRESH_GRACE_MS = 60 * 1000;
 
 function assertConfigured(env: Env): void {
   if (!env.TOKEN_SECRET) throw new ApiError("internal");
@@ -321,24 +320,33 @@ auth.post("/refresh", async (c) => {
   const RETURNING = "RETURNING id, user_id, (SELECT is_admin FROM users WHERE users.id = devices.user_id) AS is_admin";
   type Row = { id: string; user_id: string; is_admin: number };
 
-  // 1. Normal rotation: the current token.
+  // 1. Normal rotation: the current token. Using it proves the device has it, so the one before
+  // it is spent.
   let row = await db.prepare(
-    `UPDATE devices SET prev_refresh_hash = refresh_hash, refresh_hash = ?, refreshed_at = ?, last_seen = ?
+    `UPDATE devices SET spent_refresh_hash = prev_refresh_hash, prev_refresh_hash = refresh_hash,
+       refresh_hash = ?, refreshed_at = ?, last_seen = ?
      WHERE refresh_hash = ? AND revoked_at IS NULL ${RETURNING}`,
   ).bind(nextHash, now, now, oldHash).first<Row>();
 
-  // 2. The previous token inside the grace window (the last response was lost). The window is not extended.
+  // 2. The previous token while the current one is unused: the last response was lost, or the app
+  // was suspended or killed before saving it. No time limit: a phone may only run again hours later.
+  // The unused token is replaced, and spent.
   row ??= await db.prepare(
-    `UPDATE devices SET refresh_hash = ?, last_seen = ?
-     WHERE prev_refresh_hash = ? AND revoked_at IS NULL AND refreshed_at >= ? ${RETURNING}`,
-  ).bind(nextHash, now, oldHash, now - REFRESH_GRACE_MS).first<Row>();
+    `UPDATE devices SET spent_refresh_hash = refresh_hash, refresh_hash = ?, last_seen = ?
+     WHERE prev_refresh_hash = ? AND revoked_at IS NULL ${RETURNING}`,
+  ).bind(nextHash, now, oldHash).first<Row>();
 
   if (!row) {
-    // 3. The previous token after the window: treat as theft and revoke the device.
-    await db.prepare(
+    // 3. A spent token: two copies of this session are in use. Treat as theft and revoke the device.
+    const reused = await db.prepare(
       `UPDATE devices SET revoked_at = ?, refresh_hash = NULL, prev_refresh_hash = NULL, push_token = NULL, push_previews = 0
-       WHERE prev_refresh_hash = ? AND revoked_at IS NULL`,
-    ).bind(now, oldHash).run();
+       WHERE spent_refresh_hash = ? AND revoked_at IS NULL RETURNING id, user_id`,
+    ).bind(now, oldHash).first<{ id: string; user_id: string }>();
+    if (reused) {
+      await logEvent(db, {
+        kind: "device_revoked", userId: reused.user_id, payload: { deviceId: reused.id, reason: "refresh_reuse" }, at: now,
+      });
+    }
     throw new ApiError("unauthorized");
   }
   const accessToken = await signAccessToken(c.env, { sub: row.user_id, dev: row.id, adm: row.is_admin === 1 });

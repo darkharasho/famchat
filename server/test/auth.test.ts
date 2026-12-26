@@ -136,35 +136,41 @@ describe("POST /api/auth/refresh", () => {
     expect(seen).toBeGreaterThan(0);
   });
 
-  it("old token retried within grace -> new pair (lost response)", async () => {
+  type Pair = { refreshToken: string };
+  const revokedAt = (id: string) =>
+    env.DB.prepare("SELECT revoked_at FROM devices WHERE id = ?").bind(id).first<number>("revoked_at");
+
+  it("old token works until the new one is used, however late (lost response, suspended app)", async () => {
     const d = await redeemNewDevice();
     expect((await refresh({ refreshToken: d.refreshToken })).status).toBe(200); // response "lost"
+    await env.DB.prepare("UPDATE devices SET refreshed_at = ? WHERE id = ?").bind(Date.now() - 86_400_000, d.deviceId).run();
+    expect((await refresh({ refreshToken: d.refreshToken })).status).toBe(200); // lost again
     const retry = await refresh({ refreshToken: d.refreshToken });
     expect(retry.status).toBe(200);
-    const pair = await retry.json<{ refreshToken: string }>();
+    const pair = await retry.json<Pair>();
     expect((await refresh({ refreshToken: pair.refreshToken })).status).toBe(200);
+    expect(await revokedAt(d.deviceId)).toBeNull();
   });
 
-  it("old token reused after grace -> 401 and device revoked", async () => {
+  it("old token reused after the new one was used -> 401, device revoked and logged", async () => {
     const d = await redeemNewDevice();
-    const first = await (await refresh({ refreshToken: d.refreshToken })).json<{ refreshToken: string }>();
-    await env.DB.prepare("UPDATE devices SET refreshed_at = ? WHERE id = ?").bind(Date.now() - 120_000, d.deviceId).run();
-    const reused = await refresh({ refreshToken: d.refreshToken });
-    expect(reused.status).toBe(401);
-    expect(await reused.json()).toEqual({ error: "unauthorized" });
+    const first = await (await refresh({ refreshToken: d.refreshToken })).json<Pair>();
+    const second = await (await refresh({ refreshToken: first.refreshToken })).json<Pair>();
+    expect((await refresh({ refreshToken: d.refreshToken })).status).toBe(401);
+    expect(await revokedAt(d.deviceId)).not.toBeNull();
+    expect((await refresh({ refreshToken: second.refreshToken })).status).toBe(401);
+    const ev = await env.DB.prepare("SELECT user_id, actor_id, payload FROM events WHERE kind = 'device_revoked'")
+      .first<{ user_id: string; actor_id: string | null; payload: string }>();
+    expect(ev).toMatchObject({ user_id: d.userId, actor_id: null });
+    expect(JSON.parse(ev!.payload)).toEqual({ deviceId: d.deviceId, reason: "refresh_reuse" });
+  });
+
+  it("a token replaced through the old one is spent: using it revokes the device", async () => {
+    const d = await redeemNewDevice();
+    const first = await (await refresh({ refreshToken: d.refreshToken })).json<Pair>();
+    expect((await refresh({ refreshToken: d.refreshToken })).status).toBe(200); // someone else's copy
     expect((await refresh({ refreshToken: first.refreshToken })).status).toBe(401);
-    const revoked = await env.DB.prepare("SELECT revoked_at FROM devices WHERE id = ?").bind(d.deviceId).first<number>("revoked_at");
-    expect(revoked).toBeGreaterThan(0);
-  });
-
-  it("grace retry does not extend the window", async () => {
-    const d = await redeemNewDevice();
-    await refresh({ refreshToken: d.refreshToken });
-    const t = Date.now() - 50_000;
-    await env.DB.prepare("UPDATE devices SET refreshed_at = ? WHERE id = ?").bind(t, d.deviceId).run();
-    expect((await refresh({ refreshToken: d.refreshToken })).status).toBe(200);
-    const after = await env.DB.prepare("SELECT refreshed_at FROM devices WHERE id = ?").bind(d.deviceId).first<number>("refreshed_at");
-    expect(after).toBe(t);
+    expect(await revokedAt(d.deviceId)).not.toBeNull();
   });
 
   it("revoked device -> 401", async () => {
